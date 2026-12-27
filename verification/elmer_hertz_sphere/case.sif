@@ -1,0 +1,93 @@
+Header
+  CHECK KEYWORDS Warn
+  Mesh DB "." "mesh"
+  Include Path ""
+  Results Directory "results"
+End
+
+Simulation
+  Max Output Level = 4
+  Coordinate System = Axi Symmetric
+  Coordinate Mapping(3) = 1 2 3
+  Simulation Type = Steady state
+  Steady State Max Iterations = 1
+  Output Intervals = 1
+  Post File = hertz_sphere.vtu
+End
+
+Constants
+  Gravity(4) = 0 -1 0 9.82
+End
+
+Body 1
+  Target Bodies(1) = 10
+  Name = "ElasticHalfSpace"
+  Equation = 1
+  Material = 1
+End
+
+Solver 1
+  Equation = Linear elasticity
+  Procedure = "StressSolve" "StressSolver"
+  Variable = -dofs 2 Displacement
+  Exec Solver = Always
+  Stabilize = True
+  Optimize Bandwidth = True
+  Steady State Convergence Tolerance = 1.0e-8
+  Linear System Solver = Direct
+  Linear System Direct Method = UMFPACK
+  Calculate Stresses = True
+  Calculate Principal = True
+End
+
+Solver 2
+  Exec Solver = After Simulation
+  Procedure = "SaveData" "SaveLine"
+  Filename = "z_axis_profile.dat"
+  Polyline Coordinates(2,2) = 0.0 0.0 0.0 0.40
+  Polyline Divisions(1) = 120
+End
+
+Solver 3
+  Exec Solver = After Simulation
+  Procedure = "SaveData" "SaveLine"
+  Filename = "surface_profile.dat"
+  Polyline Coordinates(2,2) = 0.0 0.0 0.40 0.0
+  Polyline Divisions(1) = 100
+End
+
+Equation 1
+  Name = "Elasticity"
+  Calculate Stresses = True
+  Active Solvers(1) = 1
+End
+
+Material 1
+  Name = "100Cr6_BearingSteel"
+  ! Units: mm, N, MPa (E = 210 GPa = 210000 MPa)
+  Youngs modulus = 210000.0
+  Poisson ratio = 0.30
+End
+
+! Boundary 1: Hertzian pressure p(r) = p0 * sqrt(1 - (r/a)^2) in +y (into half-space z >= 0)
+Boundary Condition 1
+  Target Boundaries(1) = 1
+  Name = "HertzContactPressure"
+  Force 2 = Variable Coordinate 1
+    Real MATC "if (tx < 0.186630956) (1370.896268 * sqrt(1.0 - (tx / 0.186630956)^2)) else 0.0"
+End
+
+! Boundary 3: Far-field outer & bottom boundaries fixed
+Boundary Condition 2
+  Target Boundaries(1) = 3
+  Name = "FarFieldFixed"
+  Displacement 1 = 0.0
+  Displacement 2 = 0.0
+End
+
+! Boundary 4: Axisymmetry r = 0 -> u_r = 0
+Boundary Condition 3
+  Target Boundaries(1) = 4
+  Name = "SymmetryAxis"
+  Displacement 1 = 0.0
+End

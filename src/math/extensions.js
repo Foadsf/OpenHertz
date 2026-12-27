@@ -163,16 +163,97 @@ export function computeAdhesion(workOfAdhesion, Reff_mm, Estar_GPa, F_N, isPoint
 }
 
 /**
- * Elastic-Plastic onset analysis for both bodies using von Mises yield criterion.
+ * Cattaneo-Mindlin (1938 / 1949) Partial-Slip Tangential Contact Analysis.
+ * Applies when tangential force Q satisfies 0 < |Q| <= mu * F.
+ * Computes stick-zone radius c, slip annulus width (a - c), nonlinear micro-slip
+ * displacement delta_t, and cyclic fretting energy dissipation per full cycle (-Q -> +Q -> -Q).
  */
-export function computePlasticity(vm1_MPa, vm2_MPa, sy1_MPa, sy2_MPa, F_N, delta_mm, mode) {
-  const sf1 = vm1_MPa > 0 && sy1_MPa > 0 ? sy1_MPa / vm1_MPa : Infinity;
-  const sf2 = vm2_MPa > 0 && sy2_MPa > 0 ? sy2_MPa / vm2_MPa : Infinity;
+export function computePartialSlip(F_N, Q_N, mu, a_mm, b_mm, Ct_Nmm, mode) {
+  const Q = Math.abs(Q_N || 0);
+  if (F_N <= 0 || mu <= 0 || Q <= 0) {
+    return { active: false };
+  }
+  const Qmax = mu * F_N;
+  const ratio = Q / Qmax;
+  const isGrossSlip = ratio >= 1.0;
+
+  if (mode === 'line') {
+    const stickRatio = isGrossSlip ? 0 : Math.sqrt(Math.max(0, 1.0 - ratio));
+    return {
+      active: true,
+      isGrossSlip,
+      Q_N: Q,
+      Qmax_N: Qmax,
+      ratio,
+      stickRadius_mm: b_mm * stickRatio,
+      slipAnnulus_mm: b_mm * (1.0 - stickRatio),
+      stickRatio,
+      deltaT_um: null,
+      dissipation_uJ: null,
+    };
+  }
+
+  // 3D circular / elliptical Cattaneo-Mindlin:
+  // c / a = (1 - Q/(mu*F))^(1/3)
+  // delta_t = (3 * mu * F / (2 * Ct)) * [1 - (1 - Q/(mu*F))^(2/3)]
+  // Cyclic fretting energy loss per full symmetric cycle (Mindlin & Deresiewicz 1953):
+  // dW = (9 * mu^2 * F^2 / (5 * Ct)) * [ 1 - (1 - r)^(5/3) - (5/6)*r*(1 + (1 - r)^(2/3)) ]  (with r = Q/(mu*F))
+  const r = Math.min(1.0, ratio);
+  const oneMinusR = Math.max(0.0, 1.0 - r);
+  const stickRatio = Math.cbrt(oneMinusR);
+  const deltaT_mm = Ct_Nmm > 0 ? ((1.5 * Qmax) / Ct_Nmm) * (1.0 - Math.pow(oneMinusR, 2.0 / 3.0)) : 0;
+  // Energy in uJ (1 N*mm = 1 mJ = 1000 uJ)
+  const psi = 1.0 - Math.pow(oneMinusR, 5.0 / 3.0) - (5.0 / 6.0) * r * (1.0 + Math.pow(oneMinusR, 2.0 / 3.0));
+  const dissipation_mJ = Ct_Nmm > 0 ? ((1.8 * Qmax * Qmax) / Ct_Nmm) * Math.max(0, psi) : 0;
+
+  return {
+    active: true,
+    isGrossSlip,
+    Q_N: Q,
+    Qmax_N: Qmax,
+    ratio,
+    stickRadius_mm: a_mm * stickRatio,
+    slipAnnulus_mm: a_mm * (1.0 - stickRatio),
+    stickRatio,
+    deltaT_um: deltaT_mm * 1000.0,
+    dissipation_uJ: dissipation_mJ * 1000.0,
+  };
+}
+
+/**
+ * Elastic-Plastic onset + Brittle Rim Fracture analysis for both bodies.
+ * For brittle materials (glass, Zerodur, SiC, Si, Al2O3, WC), compares surface rim
+ * tensile stress against tensile/flexural strength in addition to subsurface von Mises.
+ */
+export function computePlasticity(
+  vm1_MPa,
+  vm2_MPa,
+  sy1_MPa,
+  sy2_MPa,
+  F_N,
+  delta_mm,
+  mode,
+  { tensile1_MPa = 0, tensile2_MPa = 0, isBrittle1 = false, isBrittle2 = false } = {}
+) {
+  // Ductile bodies fail by subsurface von Mises yield at sigma_y.
+  // Brittle glasses/ceramics (sigma_y = tensile/flexural strength) resist hydrostatic compression
+  // up to Griffith's ~8*sigma_t limit and fail primarily by surface rim tensile ring-cracking.
+  const syComp1 = isBrittle1 ? 8.0 * sy1_MPa : sy1_MPa;
+  const syComp2 = isBrittle2 ? 8.0 * sy2_MPa : sy2_MPa;
+  const sfDuctile1 = vm1_MPa > 0 && syComp1 > 0 ? syComp1 / vm1_MPa : Infinity;
+  const sfDuctile2 = vm2_MPa > 0 && syComp2 > 0 ? syComp2 / vm2_MPa : Infinity;
+  const sfBrittle1 = isBrittle1 && tensile1_MPa > 0 && sy1_MPa > 0 ? sy1_MPa / tensile1_MPa : Infinity;
+  const sfBrittle2 = isBrittle2 && tensile2_MPa > 0 && sy2_MPa > 0 ? sy2_MPa / tensile2_MPa : Infinity;
+
+  const sf1 = Math.min(sfDuctile1, sfBrittle1);
+  const sf2 = Math.min(sfDuctile2, sfBrittle2);
   const minSF = Math.min(sf1, sf2);
 
-  // Yield onset scaling:
-  // For 3D point/elliptical contact: sigma_vM ~ F^(1/3), delta ~ F^(2/3) => F_y = F * SF^3, delta_y = delta * SF^2
-  // For 2D line contact: sigma_vM ~ F^(1/2) => F_y = F * SF^2
+  let failureMode = 'Subsurface von Mises Yield';
+  if (minSF === sfBrittle1 || minSF === sfBrittle2) {
+    failureMode = 'Brittle Rim Tensile Fracture';
+  }
+
   let yieldForce_N = Infinity;
   let yieldDelta_mm = Infinity;
   if (Number.isFinite(minSF) && F_N > 0) {
@@ -185,19 +266,25 @@ export function computePlasticity(vm1_MPa, vm2_MPa, sy1_MPa, sy2_MPa, F_N, delta
     }
   }
 
-  let regime = 'Elastic';
-  if (minSF < 1.0 / 2.8) {
-    regime = 'Fully Plastic';
-  } else if (minSF < 1.0) {
-    regime = 'Elastic-Plastic (Yielding)';
-  } else if (minSF < 1.25) {
-    regime = 'Near Yield (Low SF)';
+  let regime = 'Elastic (Safe)';
+  if (failureMode === 'Brittle Rim Tensile Fracture') {
+    if (minSF < 1.0) regime = 'Brittle Fracture Risk';
+    else if (minSF < 2.0) regime = 'Low Brittle Margin';
+  } else {
+    if (minSF < 1.0 / 2.8) regime = 'Fully Plastic';
+    else if (minSF < 1.0) regime = 'Elastic-Plastic (Yielding)';
+    else if (minSF < 1.25) regime = 'Near Yield';
   }
 
   return {
     sf1,
     sf2,
+    sfDuctile1,
+    sfDuctile2,
+    sfBrittle1,
+    sfBrittle2,
     minSF,
+    failureMode,
     yieldForce_N,
     yieldDelta_mm,
     regime,

@@ -11,7 +11,7 @@ import {
 } from '../src/math/elliptical.js';
 import { findLinePeakStressesNormal, lineStressNormalized } from '../src/math/line.js';
 import { UNITS } from '../src/math/extensions.js';
-import { exportMaterialsCSV, parseMaterialsCSV, DEFAULT_MATERIALS } from '../src/math/materials.js';
+import { exportMaterialsCSV, parseMaterialsCSV, DEFAULT_MATERIALS, ENGINEERING_PRESETS } from '../src/math/materials.js';
 import {
   calculate,
   computeSurfaceDisplacement,
@@ -214,7 +214,7 @@ test('Extensions: Roughness, Hardness, Adhesion (JKR/DMT), Plasticity, and Unit 
   assert.ok(r.hardness.HB > 200 && r.hardness.HV > r.hardness.HB);
   assert.equal(r.adhesion.active, true);
   assert.ok(r.adhesion.pullOffJKR < 0 && r.adhesion.pullOffDMT < r.adhesion.pullOffJKR);
-  assert.equal(r.plasticity.regime, 'Near Yield (Low SF)');
+  assert.equal(r.plasticity.regime, 'Near Yield');
 
   // Unit conversion round-trip identity
   for (const kind of Object.keys(UNITS.imperial)) {
@@ -308,4 +308,92 @@ test('Material CSV round-trip and multi-column vendor CSV import', () => {
   assert.equal(pMin.length, 1);
   assert.equal(pMin[0].name, 'Inconel 718');
   assertClose(pMin[0].E, 205, 1e-6, 'minimal CSV E');
+});
+
+test('Cattaneo-Mindlin partial slip computes stick radius, micro-displacement, and fretting dissipation', () => {
+  const r = calculate({
+    contactType: 'sphere-plane',
+    R1: 10,
+    force: 100,
+    E1: 210,
+    nu1: 0.3,
+    E2: 210,
+    nu2: 0.3,
+    friction: 0.2,
+    tangentialForce: 10,
+  });
+  assert.equal(r.partialSlip.active, true);
+  assert.equal(r.partialSlip.isGrossSlip, false);
+  // Q / (mu * F) = 10 / 20 = 0.5 -> c/a = 0.5^(1/3)
+  assertClose(r.partialSlip.stickRatio, Math.cbrt(0.5), 1e-9, 'stickRatio');
+  assertClose(r.partialSlip.stickRadius_mm + r.partialSlip.slipAnnulus_mm, r.a, 1e-12, 'c + annulus == a');
+  assert.ok(r.partialSlip.deltaT_um > 0, 'tangential micro-displacement positive');
+  assert.ok(r.partialSlip.dissipation_uJ > 0, 'cyclic fretting dissipation positive');
+
+  const gross = calculate({
+    contactType: 'sphere-plane',
+    R1: 10,
+    force: 100,
+    E1: 210,
+    nu1: 0.3,
+    E2: 210,
+    nu2: 0.3,
+    friction: 0.2,
+    tangentialForce: 25,
+  });
+  assert.equal(gross.partialSlip.isGrossSlip, true);
+  assert.equal(gross.partialSlip.stickRatio, 0);
+});
+
+test('Brittle rim tensile fracture governs Zerodur optical contact safety factor', () => {
+  const sisic = DEFAULT_MATERIALS.find((m) => m.id === 'sisic');
+  const zerodur = DEFAULT_MATERIALS.find((m) => m.id === 'zerodur');
+  assert.ok(sisic && zerodur && zerodur.isBrittle);
+
+  const r = calculate({
+    contactType: 'sphere-plane',
+    R1: 25,
+    force: 40,
+    E1: sisic.E,
+    nu1: sisic.nu,
+    yield1: sisic.yieldStrength,
+    isBrittle1: sisic.isBrittle,
+    E2: zerodur.E,
+    nu2: zerodur.nu,
+    yield2: zerodur.yieldStrength,
+    isBrittle2: zerodur.isBrittle,
+    friction: 0.1,
+  });
+  assert.equal(r.valid, true);
+  assert.equal(r.plasticity.governingBody, 2);
+  assert.equal(r.plasticity.failureMode, 'Brittle Rim Tensile Fracture');
+  assertClose(r.plasticity.sfBrittle2, zerodur.yieldStrength / r.body2.tensileAtA, 1e-9, 'brittle rim SF');
+});
+
+test('High-tech material library and engineering presets all validate and solve cleanly', () => {
+  assert.ok(DEFAULT_MATERIALS.length >= 50, `Expected >= 50 materials, got ${DEFAULT_MATERIALS.length}`);
+  const ids = new Set();
+  for (const m of DEFAULT_MATERIALS) {
+    assert.ok(!ids.has(m.id), `Duplicate material id: ${m.id}`);
+    ids.add(m.id);
+    assert.ok(m.E > 0 && m.nu >= 0 && m.nu < 0.5 && m.yieldStrength > 0, `Invalid material: ${m.id}`);
+  }
+  for (const p of ENGINEERING_PRESETS) {
+    const m1 = DEFAULT_MATERIALS.find((m) => m.id === p.state.mat1);
+    const m2 = DEFAULT_MATERIALS.find((m) => m.id === p.state.mat2);
+    assert.ok(m1 && m2, `Preset ${p.id} references unknown material`);
+    const res = calculate({
+      ...p.state,
+      E1: m1.E,
+      nu1: m1.nu,
+      yield1: m1.yieldStrength,
+      isBrittle1: m1.isBrittle,
+      E2: m2.E,
+      nu2: m2.nu,
+      yield2: m2.yieldStrength,
+      isBrittle2: m2.isBrittle,
+    });
+    assert.equal(res.valid, true, `Preset ${p.id} failed to solve`);
+    assert.ok(Number.isFinite(res.p0) && res.p0 > 0, `Preset ${p.id} invalid p0`);
+  }
 });

@@ -1,0 +1,49 @@
+name: Virtual Experiments (GNU Octave & Elmer FEM)
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  octave-and-elmer-fem:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install GNU Octave, Gmsh, and Elmer FEM
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq software-properties-common
+          sudo add-apt-repository -y ppa:elmer-csc-ubuntu/elmer-csc-ppa
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq octave gmsh elmerfem-csc
+
+      - name: Print solver versions
+        run: |
+          octave --version | head -n 1
+          gmsh --version
+          ElmerSolver --version 2>&1 | head -n 3 || true
+
+      - name: Run GNU Octave independent verification
+        run: |
+          octave --no-gui --quiet verification/verify_octave.m
+
+      - name: Run Elmer FEM axisymmetric Hertzian contact virtual experiment
+        run: |
+          cd verification/elmer_hertz_sphere
+          gmsh -2 sphere_plane.geo -format msh2 -o sphere_plane.msh
+          ElmerGrid 14 2 sphere_plane.msh -out mesh
+          mkdir -p results
+          ElmerSolver case.sif
+
+      - name: Cross-validate OpenHertz JS against GNU Octave & Elmer FEM
+        run: |
+          node verification/compare_all.mjs

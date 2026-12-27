@@ -23,6 +23,7 @@ import {
 import {
   computeAdhesion,
   computeMinimumHardness,
+  computePartialSlip,
   computePlasticity,
   computeRoughnessCorrection,
 } from './extensions.js';
@@ -91,11 +92,14 @@ export function calculate(state) {
   const sy2 = Number(state.yield2 ?? state.secondYieldStrength ?? 355);
 
   const mu = Number(state.friction ?? 0);
+  const tangentialForce = Number(state.tangentialForce ?? 0);
   const slipDir = state.slipDir === 'y' ? 'y' : 'x';
   const Ra1 = Number(state.Ra1 ?? 0);
   const Ra2 = Number(state.Ra2 ?? 0);
   const cycles = Number(state.cycles ?? 0);
   const workOfAdhesion = Number(state.workOfAdhesion ?? 0);
+  const isBrittle1 = Boolean(state.isBrittle1);
+  const isBrittle2 = Boolean(state.isBrittle2);
 
   if (E1 <= 0 || E2 <= 0) {
     return { valid: false, error: 'Young\'s modulus E must be positive for both bodies.' };
@@ -162,7 +166,16 @@ export function calculate(state) {
   // Adhesion (JKR / DMT / COS)
   const adhesion = computeAdhesion(workOfAdhesion, core.Reff, core.Estar_GPa, F, core.mode !== 'line');
 
-  // Elastic-plastic safety factor & onset load
+  // Cattaneo-Mindlin partial-slip analysis (when tangential force Q > 0 and mu > 0)
+  const Ct = core.mode === 'line' ? 0 : slipDir === 'y' ? core.Cy : core.Cx;
+  const partialSlip = computePartialSlip(F, tangentialForce, mu, core.a, core.b, Ct, core.mode);
+  if (partialSlip.active && partialSlip.isGrossSlip) {
+    core.warnings.push(`Applied tangential load Q >= mu*F (${partialSlip.Qmax_N.toFixed(1)} N): contact is in gross sliding.`);
+  }
+
+  // Elastic-plastic safety factor + brittle rim fracture margin
+  const tensile1 = core.mode === 'line' ? core.body1.tensile : Math.max(core.body1.tensileAtA || 0, core.body1.tensileAtB || 0);
+  const tensile2 = core.mode === 'line' ? core.body2.tensile : Math.max(core.body2.tensileAtA || 0, core.body2.tensileAtB || 0);
   const plasticity = computePlasticity(
     core.body1.vm,
     core.body2.vm,
@@ -170,19 +183,21 @@ export function calculate(state) {
     sy2,
     F,
     core.delta,
-    core.mode
+    core.mode,
+    { tensile1_MPa: tensile1, tensile2_MPa: tensile2, isBrittle1, isBrittle2 }
   );
 
   return {
     ...core,
     geometry: geom,
-    inputs: { F, E1, nu1, sy1, E2, nu2, sy2, mu, slipDir, Ra1, Ra2, cycles, workOfAdhesion },
+    inputs: { F, E1, nu1, sy1, E2, nu2, sy2, mu, tangentialForce, slipDir, Ra1, Ra2, cycles, workOfAdhesion, isBrittle1, isBrittle2 },
     roughness,
     effectiveP0,
     effectiveA,
     effectiveB,
     hardness,
     adhesion,
+    partialSlip,
     plasticity,
   };
 }
