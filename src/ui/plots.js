@@ -266,14 +266,52 @@ export function drawXZContourPlot(canvas, grid, unitCfg, hoverPos = null) {
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(off, pad.l, pad.t, pw, ph);
 
+  // Marching-squares iso-stress contour overlay (6 evenly spaced levels)
+  const toX = (xVal) => pad.l + ((xVal - grid.xMin) / (grid.xMax - grid.xMin)) * pw;
+  const toY = (zVal) => pad.t + ((zVal - grid.zMin) / (grid.zMax - grid.zMin)) * ph;
+  const nLevels = 6;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.36)';
+  ctx.lineWidth = 1;
+  for (let lv = 1; lv <= nLevels; lv++) {
+    const iso = grid.minVal + (span * lv) / (nLevels + 1);
+    ctx.beginPath();
+    for (let iz = 0; iz < grid.nz - 1; iz++) {
+      const y0 = pad.t + (iz / (grid.nz - 1)) * ph;
+      const y1 = pad.t + ((iz + 1) / (grid.nz - 1)) * ph;
+      for (let ix = 0; ix < grid.nx - 1; ix++) {
+        const x0 = pad.l + (ix / (grid.nx - 1)) * pw;
+        const x1 = pad.l + ((ix + 1) / (grid.nx - 1)) * pw;
+        const v00 = grid.values[iz * grid.nx + ix];
+        const v10 = grid.values[iz * grid.nx + ix + 1];
+        const v11 = grid.values[(iz + 1) * grid.nx + ix + 1];
+        const v01 = grid.values[(iz + 1) * grid.nx + ix];
+        const pts = [];
+        const interp = (a, b, va, vb) => a + ((iso - va) / (vb - va)) * (b - a);
+        if ((v00 < iso) !== (v10 < iso)) pts.push([interp(x0, x1, v00, v10), y0]);
+        if ((v10 < iso) !== (v11 < iso)) pts.push([x1, interp(y0, y1, v10, v11)]);
+        if ((v01 < iso) !== (v11 < iso)) pts.push([interp(x0, x1, v01, v11), y1]);
+        if ((v00 < iso) !== (v01 < iso)) pts.push([x0, interp(y0, y1, v00, v01)]);
+        if (pts.length >= 2) {
+          ctx.moveTo(pts[0][0], pts[0][1]);
+          ctx.lineTo(pts[1][0], pts[1][1]);
+          if (pts.length === 4) {
+            ctx.moveTo(pts[2][0], pts[2][1]);
+            ctx.lineTo(pts[3][0], pts[3][1]);
+          }
+        }
+      }
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+
   // Border
   ctx.strokeStyle = theme.axis;
   ctx.lineWidth = 1;
   ctx.strokeRect(pad.l, pad.t, pw, ph);
 
   // Contact patch highlight bar on top surface z = 0
-  const toX = (xVal) => pad.l + ((xVal - grid.xMin) / (grid.xMax - grid.xMin)) * pw;
-  const toY = (zVal) => pad.t + ((zVal - grid.zMin) / (grid.zMax - grid.zMin)) * ph;
 
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 4;
@@ -328,10 +366,11 @@ export function drawXZContourPlot(canvas, grid, unitCfg, hoverPos = null) {
   ctx.fillText((grid.minVal * sScale).toFixed(0), cbX + cbW + 6, pad.t + ph);
 
   // Labels
+  const hAxis = grid.plane === 'yz' ? 'y' : 'x';
   ctx.fillStyle = theme.text;
   ctx.font = '12px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(`x [${unitCfg.microLength.label}] (white top bar = contact width)`, pad.l + pw / 2, h - 8);
+  ctx.fillText(`${hAxis} [${unitCfg.microLength.label}] (white bar = contact width · white lines = iso-stress)`, pad.l + pw / 2, h - 8);
   ctx.save();
   ctx.translate(15, pad.t + ph / 2);
   ctx.rotate(-Math.PI / 2);
@@ -745,6 +784,183 @@ export function drawSurfaceDisplacementPlot(canvas, data, unitCfg, hoverX = null
       dzTotal: pt.dzTotal * lScale,
       dz1: pt.dz1 * lScale,
       dz2: pt.dz2 * lScale,
+    };
+  }
+  return null;
+}
+
+/**
+ * Draw 6th Plot Mode: Parametric Design Sweep (p0 & Safety Factor vs Radius R1 or Load F).
+ */
+export function drawParametricSweepPlot(canvas, sweep, currentResult, unitCfg, hoverX = null) {
+  const { ctx, w, h } = setupCanvas(canvas);
+  const theme = getThemeColors();
+  ctx.fillStyle = theme.bg;
+  ctx.fillRect(0, 0, w, h);
+
+  if (!sweep || !sweep.points || sweep.points.length < 2) {
+    ctx.fillStyle = theme.axis;
+    ctx.font = '13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Enter valid positive load and geometry to sweep design parameters.', w / 2, h / 2);
+    return null;
+  }
+
+  const pad = { l: 64, r: 62, t: 32, b: 44 };
+  const pw = w - pad.l - pad.r;
+  const ph = h - pad.t - pad.b;
+
+  const isR = sweep.param === 'R1';
+  const xScale = isR ? unitCfg.length.fromSI : unitCfg.force.fromSI;
+  const xUnit = isR ? unitCfg.length.label : unitCfg.force.label;
+  const sScale = unitCfg.stress.fromSI;
+
+  const pts = sweep.points;
+  const xMin = pts[0].x * xScale;
+  const xMax = pts[pts.length - 1].x * xScale;
+  const maxP0 = Math.max(1e-6, ...pts.map((p) => p.p0 * sScale)) * 1.1;
+  const maxSF = Math.max(2.0, Math.min(10.0, Math.max(...pts.map((p) => p.sf)) * 1.1));
+
+  const toX = (xv) => pad.l + ((xv - xMin) / (xMax - xMin)) * pw;
+  const toYp = (pv) => pad.t + ph - (pv / maxP0) * ph;
+  const toYsf = (sf) => pad.t + ph - (Math.min(sf, maxSF) / maxSF) * ph;
+
+  // Grid & axes
+  ctx.strokeStyle = theme.grid;
+  ctx.lineWidth = 1;
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.fillStyle = theme.axis;
+  for (let i = 0; i <= 5; i++) {
+    const xv = xMin + ((xMax - xMin) * i) / 5;
+    const px = toX(xv);
+    ctx.beginPath();
+    ctx.moveTo(px, pad.t);
+    ctx.lineTo(px, pad.t + ph);
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.fillText(xv.toFixed(isR ? 1 : 0), px, pad.t + ph + 16);
+
+    const pv = (maxP0 * i) / 5;
+    const py = toYp(pv);
+    ctx.beginPath();
+    ctx.moveTo(pad.l, py);
+    ctx.lineTo(pad.l + pw, py);
+    ctx.stroke();
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#123a63';
+    ctx.fillText(pv.toFixed(0), pad.l - 8, py + 4);
+
+    const sfv = (maxSF * i) / 5;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#0c7a6b';
+    ctx.fillText(sfv.toFixed(1), pad.l + pw + 8, py + 4);
+    ctx.fillStyle = theme.axis;
+  }
+
+  // SF = 1.0 yield/fracture reference line
+  if (maxSF >= 1.0) {
+    const y1 = toYsf(1.0);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(198, 40, 40, 0.55)';
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(pad.l, y1);
+    ctx.lineTo(pad.l + pw, y1);
+    ctx.stroke();
+    ctx.fillStyle = '#c62828';
+    ctx.textAlign = 'right';
+    ctx.fillText('SF = 1.0 limit', pad.l + pw - 6, y1 - 4);
+    ctx.restore();
+  }
+
+  // p0 curve
+  ctx.strokeStyle = '#123a63';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  pts.forEach((p, idx) => {
+    const px = toX(p.x * xScale);
+    const py = toYp(p.p0 * sScale);
+    if (idx === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  });
+  ctx.stroke();
+
+  // SF curve
+  ctx.strokeStyle = '#0c7a6b';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  pts.forEach((p, idx) => {
+    const px = toX(p.x * xScale);
+    const py = toYsf(p.sf);
+    if (idx === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  });
+  ctx.stroke();
+
+  // Operating point vertical marker
+  const opX = toX(sweep.nominal * xScale);
+  ctx.save();
+  ctx.strokeStyle = '#b86e18';
+  ctx.lineWidth = 1.6;
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath();
+  ctx.moveTo(opX, pad.t);
+  ctx.lineTo(opX, pad.t + ph);
+  ctx.stroke();
+  ctx.fillStyle = '#b86e18';
+  ctx.beginPath();
+  ctx.arc(opX, toYp(currentResult.p0 * sScale), 4.5, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.restore();
+
+  // Legend
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#123a63';
+  ctx.fillRect(pad.l, 10, 12, 3);
+  ctx.fillStyle = theme.text;
+  ctx.fillText(`Peak Pressure p₀ [${unitCfg.stress.label}] (left)`, pad.l + 16, 15);
+  const lx2 = pad.l + 225;
+  ctx.fillStyle = '#0c7a6b';
+  ctx.fillRect(lx2, 10, 12, 3);
+  ctx.fillStyle = theme.text;
+  ctx.fillText('Safety Factor SF (right)', lx2 + 16, 15);
+
+  ctx.textAlign = 'center';
+  ctx.font = '12px system-ui, sans-serif';
+  ctx.fillText(`${isR ? 'Radius R₁' : 'Normal Load F'} [${xUnit}] (amber line = current operating point)`, pad.l + pw / 2, h - 8);
+  ctx.save();
+  ctx.translate(16, pad.t + ph / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = '#123a63';
+  ctx.fillText(`Peak Pressure p₀ [${unitCfg.stress.label}]`, 0, 0);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(w - 14, pad.t + ph / 2);
+  ctx.rotate(Math.PI / 2);
+  ctx.fillStyle = '#0c7a6b';
+  ctx.fillText('Safety Factor [-]', 0, 0);
+  ctx.restore();
+
+  if (hoverX !== null && hoverX >= pad.l && hoverX <= pad.l + pw) {
+    const frac = (hoverX - pad.l) / pw;
+    const idx = Math.min(pts.length - 1, Math.max(0, Math.round(frac * (pts.length - 1))));
+    const pt = pts[idx];
+    const cx = toX(pt.x * xScale);
+    ctx.strokeStyle = theme.axis;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(cx, pad.t);
+    ctx.lineTo(cx, pad.t + ph);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    return {
+      param: isR ? 'R₁' : 'F',
+      xUnit,
+      x: pt.x * xScale,
+      p0: pt.p0 * sScale,
+      sf: pt.sf,
+      Cz: pt.Cz * unitCfg.stiffness.fromSI,
     };
   }
   return null;

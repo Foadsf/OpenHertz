@@ -28,6 +28,7 @@ export const I18N = {
     plotSurfaceStress: '1D Surface Stress at z = 0 (X / Y Axis)',
     plotSurfaceDisp: '1D Surface Displacement dZ (X / Y Axis)',
     plotFD: 'Force vs Displacement F(δ)',
+    plotSweep: 'Parametric Design Sweep (R₁ / F)',
   },
   nl: {
     subtitle: 'Precisie Hertz-contactmechanica · Cirkelvormig, Elliptisch & Lijn',
@@ -54,6 +55,7 @@ export const I18N = {
     plotSurfaceStress: '1D Oppervlaktespanning op z = 0 (X / Y as)',
     plotSurfaceDisp: '1D Oppervlakteverplaatsing dZ (X / Y as)',
     plotFD: 'Kracht vs indrukking F(δ)',
+    plotSweep: 'Parametrische ontwerpsweep (R₁ / F)',
   },
 };
 

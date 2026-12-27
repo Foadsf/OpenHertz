@@ -864,10 +864,80 @@ details.adv-panel[open] summary {
   z-index: 2;
 }
 
-.trace-table td.num {
+.trace-table td.num,
+.trace-table td.num-col {
   font-family: var(--font-mono);
   text-align: right;
   white-space: nowrap;
+}
+
+.mat-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.delta-chip {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  background: var(--bg-tint);
+  color: var(--brand-steel);
+}
+
+.delta-chip.better {
+  background: rgba(12, 122, 107, 0.14);
+  color: var(--brand-teal);
+}
+
+.delta-chip.worse {
+  background: rgba(198, 40, 40, 0.12);
+  color: var(--danger);
+}
+
+.btn.pinned {
+  background: var(--brand-teal);
+  border-color: var(--brand-teal);
+  color: #ffffff;
+}
+
+/* Clean 1-page printable engineering calculation sheet */
+@media print {
+  body {
+    background: #ffffff;
+    color: #000000;
+  }
+  .topbar-controls,
+  .preset-bar,
+  .tab-actions,
+  .tabs,
+  details.adv-panel:not([open]),
+  #btnOpenMatTab,
+  .footer {
+    display: none !important;
+  }
+  .workspace {
+    grid-template-columns: 300px 1fr;
+    gap: 12px;
+    margin: 8px auto;
+    padding: 0;
+  }
+  .panel {
+    box-shadow: none;
+    border: 1px solid #cbd5e1;
+    padding: 12px;
+  }
+  .tab-pane {
+    display: none !important;
+  }
+  #tab-results {
+    display: block !important;
+  }
 }
 
 /* Help & Validation Tab */

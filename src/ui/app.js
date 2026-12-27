@@ -8,6 +8,8 @@
 import {
   calculate,
   computeForceDisplacement,
+  computeInverseSizing,
+  computeParametricSweep,
   computeSurfaceDisplacement,
   computeSurfaceStressProfile,
   computeXZContour,
@@ -27,13 +29,14 @@ import { renderHelpPanel } from './help.js';
 import { t } from './i18n.js';
 import {
   drawForceDisplacementPlot,
+  drawParametricSweepPlot,
   drawSurfaceDisplacementPlot,
   drawSurfaceStressPlot,
   drawXZContourPlot,
   drawZProfilePlot,
 } from './plots.js';
 
-const STORAGE_MAT_KEY = 'openhertz_materials_v2_2';
+const STORAGE_MAT_KEY = 'openhertz_materials_v2_3';
 const STORAGE_THEME_KEY = 'openhertz_theme_v2';
 const STORAGE_LANG_KEY = 'openhertz_lang_v2';
 
@@ -44,7 +47,12 @@ const state = {
   activePlot: 'zprofile',
   plotBody: 1,
   plotAxis: 'x',
+  contourPlane: 'xz',
   contourField: 'vonMises',
+  sweepParam: 'R1',
+  matFlagFilter: 'all',
+  editingMatId: null,
+  pinnedSnapshot: null,
   sameMaterial: true,
   materials: [...DEFAULT_MATERIALS],
   lastResult: null,
@@ -53,6 +61,7 @@ const state = {
   lastSurfStress: null,
   lastSurfDisp: null,
   lastFD: null,
+  lastSweep: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -120,12 +129,12 @@ function renderMaterialMeta(bodyIdx, mat) {
     return;
   }
   const chips = [];
-  if (mat.grade) chips.push(`<span class="tag-chip">${mat.grade}</span>`);
   if (mat.cte !== null && mat.cte !== undefined) chips.push(`<span class="tag-chip">CTE ${mat.cte} ppm/K</span>`);
-  if (mat.isBrittle) chips.push('<span class="tag-chip brittle">Brittle (Rim Tensile Checked)</span>');
-  if (Array.isArray(mat.tags)) {
-    for (const tg of mat.tags.slice(0, 2)) chips.push(`<span class="tag-chip">${tg}</span>`);
-  }
+  if (mat.density) chips.push(`<span class="tag-chip">ρ ${mat.density} g/cm³</span>`);
+  if (mat.k) chips.push(`<span class="tag-chip">k ${mat.k} W/mK</span>`);
+  if (mat.uhv) chips.push('<span class="tag-chip">UHV</span>');
+  if (mat.magnetic === 'Non-magnetic') chips.push('<span class="tag-chip">Non-mag</span>');
+  if (mat.isBrittle) chips.push('<span class="tag-chip brittle">Brittle Rim Checked</span>');
   box.innerHTML = chips.join('');
 }
 
@@ -205,12 +214,17 @@ function renderPresetBar() {
 function renderMaterialsTable() {
   const query = ($('matSearch').value || '').trim().toLowerCase();
   const cat = $('matCatFilter').value || 'all';
+  const flag = state.matFlagFilter || 'all';
   const tbody = $('materialsTableBody');
 
   const filtered = state.materials.filter((m) => {
     if (cat !== 'all' && (m.category || 'Custom') !== cat) return false;
+    if (flag === 'uhv' && !m.uhv) return false;
+    if (flag === 'nonmag' && m.magnetic !== 'Non-magnetic') return false;
+    if (flag === 'lowcte' && !(m.cte !== null && m.cte !== undefined && m.cte < 2.0)) return false;
+    if (flag === 'brittle' && !m.isBrittle) return false;
     if (!query) return true;
-    const hay = `${m.name} ${m.grade || ''} ${m.category || ''} ${(m.tags || []).join(' ')}`.toLowerCase();
+    const hay = `${m.name} ${m.grade || ''} ${m.category || ''} ${m.source || ''} ${m.magnetic || ''} ${(m.tags || []).join(' ')}`.toLowerCase();
     return hay.includes(query);
   });
 
@@ -220,16 +234,18 @@ function renderMaterialsTable() {
       <tr>
         <td>
           <strong>${m.name}</strong>
-          ${m.grade ? `<div class="unit-tag">${m.grade}</div>` : ''}
+          <div class="unit-tag">${m.grade || m.category || 'Custom'}${m.source ? ` · ${m.source}` : ''}</div>
         </td>
-        <td><span class="unit-tag">${m.category || 'Custom'}</span></td>
         <td class="num">${m.E}</td>
         <td class="num">${m.nu}</td>
-        <td class="num">${m.yieldStrength}</td>
+        <td class="num">${m.yieldStrength}${m.isBrittle ? '*' : ''}</td>
         <td class="num">${m.cte !== null && m.cte !== undefined ? m.cte : '-'}</td>
+        <td class="num">${m.density ? `${m.density} / ${m.k ?? '-'}` : '-'}</td>
+        <td><span class="unit-tag">${m.uhv ? 'UHV' : 'Std'} · ${m.magnetic === 'Non-magnetic' ? 'Non-mag' : m.magnetic || '-'}</span></td>
         <td style="white-space: nowrap;">
-          <button type="button" class="btn btn-sm" data-use-b1="${m.id}">Body 1</button>
-          <button type="button" class="btn btn-sm" data-use-b2="${m.id}">Body 2</button>
+          <button type="button" class="btn btn-sm" data-use-b1="${m.id}">B1</button>
+          <button type="button" class="btn btn-sm" data-use-b2="${m.id}">B2</button>
+          <button type="button" class="btn btn-sm" data-edit-mat="${m.id}" title="Edit material">Edit</button>
           <button type="button" class="btn btn-sm" data-del-mat="${m.id}" title="Delete">×</button>
         </td>
       </tr>`
@@ -252,6 +268,21 @@ function renderMaterialsTable() {
       applyMaterialToBody(2, b.dataset.useB2);
       recalculate();
       switchTab('results');
+    });
+  });
+  tbody.querySelectorAll('[data-edit-mat]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const m = getMatById(b.dataset.editMat);
+      if (!m) return;
+      state.editingMatId = m.id;
+      $('newMatName').value = m.name;
+      $('newMatGrade').value = m.grade || '';
+      $('newMatE').value = m.E;
+      $('newMatNu').value = m.nu;
+      $('newMatSy').value = m.yieldStrength;
+      $('btnAddMat').textContent = 'Update Material';
+      $('matMgrStatus').textContent = `Editing "${m.name}": change values above and click Update Material.`;
+      $('newMatName').focus();
     });
   });
   tbody.querySelectorAll('[data-del-mat]').forEach((b) => {
@@ -297,6 +328,7 @@ function applyLanguage(lang) {
   plotOpts[2].textContent = t(lang, 'plotSurfaceStress');
   plotOpts[3].textContent = t(lang, 'plotSurfaceDisp');
   plotOpts[4].textContent = t(lang, 'plotFD');
+  if (plotOpts[5]) plotOpts[5].textContent = t(lang, 'plotSweep');
 
   if (state.activeTab === 'help') renderHelpPanel($('helpContainer'), state.lang);
 }
@@ -418,6 +450,14 @@ function updateAdvancedBadge(si) {
   badge.textContent = `${activeCount} active`;
 }
 
+function deltaBadge(curr, ref, higherIsBetter = false) {
+  if (!state.pinnedSnapshot || !Number.isFinite(curr) || !Number.isFinite(ref) || Math.abs(ref) < 1e-12) return '';
+  const pct = ((curr - ref) / Math.abs(ref)) * 100;
+  if (Math.abs(pct) < 0.05) return '<span class="delta-chip">0%</span>';
+  const good = higherIsBetter ? pct > 0 : pct < 0;
+  return `<span class="delta-chip ${good ? 'better' : 'worse'}">${pct > 0 ? '+' : ''}${pct.toFixed(1)}%</span>`;
+}
+
 function renderResults(res, elapsedMs) {
   $('perfPill').textContent = `${elapsedMs.toFixed(2)} ms`;
   const u = UNITS[state.unitSystem];
@@ -449,6 +489,8 @@ function renderResults(res, elapsedMs) {
   const sfClass = sf >= 1.25 ? 'badge-ok' : sf >= 1.0 ? 'badge-warn' : 'badge-danger';
   const sfColor = sf >= 1.25 ? 'var(--brand-teal)' : sf >= 1.0 ? 'var(--accent-amber)' : 'var(--danger)';
   const sfPct = Number.isFinite(sf) ? Math.min(100, Math.max(8, (sf / 2.5) * 100)) : 100;
+  const snap = state.pinnedSnapshot;
+  const sizing = computeInverseSizing(res, 1.5);
 
   const patchText =
     res.mode === 'line'
@@ -459,24 +501,24 @@ function renderResults(res, elapsedMs) {
 
   $('kpiStrip').innerHTML = `
     <div class="kpi">
-      <div class="kpi-label">Peak Pressure p₀</div>
-      <div class="kpi-value">${fmt(res.p0 * strS, 1)} <span class="unit-tag">${strU}</span></div>
-      <div class="kpi-sub">Mean p_m = ${fmt(res.pMean * strS, 1)} ${strU}</div>
+      <div class="kpi-label">Peak Pressure p<sub>0</sub></div>
+      <div class="kpi-value">${fmt(res.p0 * strS, 1)} <span class="unit-tag">${strU}</span>${snap ? deltaBadge(res.p0, snap.p0, false) : ''}</div>
+      <div class="kpi-sub">Mean p<sub>m</sub> = ${fmt(res.pMean * strS, 1)} ${strU}</div>
     </div>
     <div class="kpi">
       <div class="kpi-label">${res.mode === 'line' ? 'Half-Width b' : 'Contact Patch'}</div>
       <div class="kpi-value">${patchText}</div>
-      <div class="kpi-sub">Area = ${fmt(res.contactArea * areaS, 4)} ${areaU}${res.k ? ` · b/a = ${res.k.toFixed(3)}` : ''}</div>
+      <div class="kpi-sub">A = ${fmt(res.contactArea * areaS, 4)} ${areaU}${res.k ? ` · k = ${res.k.toFixed(3)}` : ''}</div>
     </div>
     <div class="kpi">
       <div class="kpi-label">Approach δ &amp; Stiffness</div>
-      <div class="kpi-value">${fmt(res.delta * lenS, 3)} <span class="unit-tag">${lenU}</span></div>
-      <div class="kpi-sub">C_z = ${fmt(res.Cz * stfS, 1)} ${stfU}</div>
+      <div class="kpi-value">${fmt(res.delta * lenS, 3)} <span class="unit-tag">${lenU}</span>${snap ? deltaBadge(res.Cz, snap.Cz, true) : ''}</div>
+      <div class="kpi-sub">C<sub>z</sub> = ${fmt(res.Cz * stfS, 1)} ${stfU}</div>
     </div>
     <div class="kpi">
       <div class="kpi-label">Safety Factor (${res.plasticity.failureMode === 'Brittle Rim Tensile Fracture' ? 'Brittle' : 'Yield'})</div>
-      <div class="kpi-value"><span class="badge ${sfClass}">${Number.isFinite(sf) ? sf.toFixed(2) : '∞'} · ${res.plasticity.regime}</span></div>
-      <div class="kpi-sub">Max Safe F = ${fmt(res.plasticity.yieldForce_N * fS, 1)} ${fU} (Body ${res.plasticity.governingBody})</div>
+      <div class="kpi-value"><span class="badge ${sfClass}">${Number.isFinite(sf) ? sf.toFixed(2) : '∞'} · ${res.plasticity.regime}</span>${snap ? deltaBadge(sf, snap.sf, true) : ''}</div>
+      <div class="kpi-sub">F<sub>max</sub> = ${fmt(res.plasticity.yieldForce_N * fS, 1)} ${fU} (Body ${res.plasticity.governingBody})</div>
       <div class="sf-bar-track"><div class="sf-bar-fill" style="width:${sfPct}%; background:${sfColor};"></div></div>
     </div>
   `;
@@ -490,31 +532,32 @@ function renderResults(res, elapsedMs) {
 
   let cardsHtml = `
     <div class="res-card">
-      <h3>Geometry &amp; Stiffness</h3>
+      <h3>Geometry, Stiffness &amp; Inverse Sizing</h3>
       <table class="kv-table">
         <tr><td>Contact Mode</td><td>${res.mode.toUpperCase()}</td></tr>
         <tr><td>Effective Modulus E*</td><td>${fmt(res.Estar_GPa * u.modulus.fromSI, 2)} ${u.modulus.label}</td></tr>
         <tr><td>Equivalent Radius R*</td><td>${fmt(res.Reff * u.length.fromSI, 3)} ${u.length.label}</td></tr>
-        <tr><td>Approach δ₁ / δ₂</td><td>${fmt(res.delta1 * lenS, 2)} / ${fmt(res.delta2 * lenS, 2)} ${lenU}</td></tr>
-        <tr><td>Normal Stiffness C_z</td><td>${fmt(res.Cz * stfS, 1)} ${stfU}</td></tr>
-        <tr><td>Mindlin Stiffness C_x / C_y</td><td>${res.Cx !== null ? `${fmt(res.Cx * stfS, 0)} / ${fmt(res.Cy * stfS, 0)} ${stfU}` : 'N/A (2D line)'}</td></tr>
+        <tr><td>Approach δ<sub>1</sub> / δ<sub>2</sub></td><td>${fmt(res.delta1 * lenS, 2)} / ${fmt(res.delta2 * lenS, 2)} ${lenU}</td></tr>
+        <tr><td>Normal Stiffness C<sub>z</sub></td><td>${fmt(res.Cz * stfS, 1)} ${stfU}</td></tr>
+        <tr><td>Mindlin Stiffness C<sub>x</sub> / C<sub>y</sub></td><td>${res.Cx !== null ? `${fmt(res.Cx * stfS, 0)} / ${fmt(res.Cy * stfS, 0)} ${stfU}` : 'N/A (2D line)'}</td></tr>
         <tr><td>Elastic Strain Energy U</td><td>${fmt(res.energy_mJ * engS, 4)} ${engU}</td></tr>
+        ${sizing ? `<tr><td>Sizing for SF = 1.5</td><td>R* ≥ ${fmt(sizing.minReff * u.length.fromSI, 2)} ${u.length.label} · F ≤ ${fmt(sizing.maxSafeF_target * fS, 1)} ${fU}</td></tr>` : ''}
       </table>
     </div>
 
     <div class="res-card">
-      <h3>Subsurface &amp; Surface Stress Comparison <span class="unit-tag">${strU} / ${lenU}</span></h3>
+      <h3>Subsurface &amp; Surface Stress <span class="unit-tag">${strU} / ${lenU}</span></h3>
       <table class="kv-table">
         <thead>
           <tr><th>Metric</th><th>Body 1 (ν=${res.inputs.nu1})</th><th>Body 2 (ν=${res.inputs.nu2})</th></tr>
         </thead>
         <tbody>
-          <tr><td>Max von Mises σ_vM</td><td>${fmt(b1.vm * strS, 1)}</td><td>${fmt(b2.vm * strS, 1)}</td></tr>
-          <tr><td>Depth z_vM</td><td>${fmt(b1.zVm * lenS, 2)}</td><td>${fmt(b2.zVm * lenS, 2)}</td></tr>
-          <tr><td>Max Shear (Tresca) τ_max</td><td>${fmt(b1.tau * strS, 1)}</td><td>${fmt(b2.tau * strS, 1)}</td></tr>
-          <tr><td>Depth z_τ</td><td>${fmt(b1.zTau * lenS, 2)}</td><td>${fmt(b2.zTau * lenS, 2)}</td></tr>
+          <tr><td>Max von Mises σ<sub>vM</sub></td><td>${fmt(b1.vm * strS, 1)}</td><td>${fmt(b2.vm * strS, 1)}</td></tr>
+          <tr><td>Depth z<sub>vM</sub></td><td>${fmt(b1.zVm * lenS, 2)}</td><td>${fmt(b2.zVm * lenS, 2)}</td></tr>
+          <tr><td>Max Shear (Tresca) τ<sub>max</sub></td><td>${fmt(b1.tau * strS, 1)}</td><td>${fmt(b2.tau * strS, 1)}</td></tr>
+          <tr><td>Depth z<sub>τ</sub></td><td>${fmt(b1.zTau * lenS, 2)}</td><td>${fmt(b2.zTau * lenS, 2)}</td></tr>
           <tr><td>Rim Tensile (a / b)</td><td>${rim1}</td><td>${rim2}</td></tr>
-          <tr><td>Orthogonal Shear τ_orth</td><td>${orth1}</td><td>${orth2}</td></tr>
+          <tr><td>Orthogonal Shear τ<sub>orth</sub></td><td>${orth1}</td><td>${orth2}</td></tr>
           <tr><td>Safety Factor</td><td>${fmt(res.plasticity.sf1, 2)}</td><td>${fmt(res.plasticity.sf2, 2)}</td></tr>
         </tbody>
       </table>
@@ -526,23 +569,23 @@ function renderResults(res, elapsedMs) {
     if (res.partialSlip?.active) {
       const ps = res.partialSlip;
       cardsHtml += `
-        <tr><td>Cattaneo-Mindlin Stick Ratio c / a</td><td>${ps.isGrossSlip ? '0 (Gross Slip)' : `${ps.stickRatio.toFixed(4)} (c = ${fmt(ps.stickRadius_mm * lenS, 2)} ${lenU}, slip annulus = ${fmt(ps.slipAnnulus_mm * lenS, 2)} ${lenU})`}</td></tr>
-        ${ps.deltaT_um !== null ? `<tr><td>Tangential Micro-Displacement δ_t &amp; Fretting Loss ΔW</td><td>${fmt(ps.deltaT_um * (state.unitSystem === 'si' ? 1 : 1 / 25.4), 3)} ${lenU} · ${fmt(ps.dissipation_uJ, 3)} µJ/cycle</td></tr>` : ''}
+        <tr><td>Cattaneo-Mindlin Stick Ratio c / a</td><td>${ps.isGrossSlip ? '0 (Gross Slip)' : `${ps.stickRatio.toFixed(4)} (c = ${fmt(ps.stickRadius_mm * lenS, 2)} ${lenU}, slip = ${fmt(ps.slipAnnulus_mm * lenS, 2)} ${lenU})`}</td></tr>
+        ${ps.deltaT_um !== null ? `<tr><td>Tangential Micro-Slip δ<sub>t</sub> &amp; Fretting Loss ΔW</td><td>${fmt(ps.deltaT_um * (state.unitSystem === 'si' ? 1 : 1 / 25.4), 3)} ${lenU} · ${fmt(ps.dissipation_uJ, 3)} µJ/cycle</td></tr>` : ''}
       `;
     }
     if (res.roughness.active) {
       cardsHtml += `
-        <tr><td>Greenwood-Tripp Roughness (σ, α = σ/δ)</td><td>σ = ${fmt(res.roughness.sigma_um * u.roughness.fromSI, 2)} ${u.roughness.label}, α = ${res.roughness.alpha.toFixed(3)} -> p₀,eff = ${fmt(res.effectiveP0 * strS, 1)} ${strU}</td></tr>
+        <tr><td>Greenwood-Tripp Roughness (σ, α = σ/δ)</td><td>σ = ${fmt(res.roughness.sigma_um * u.roughness.fromSI, 2)} ${u.roughness.label}, α = ${res.roughness.alpha.toFixed(3)} -> p<sub>0,eff</sub> = ${fmt(res.effectiveP0 * strS, 1)} ${strU}</td></tr>
       `;
     }
     if (res.hardness.active) {
       cardsHtml += `
-        <tr><td>Rolling Lifetime Min Hardness (Z_N = ${res.hardness.ZN.toFixed(3)})</td><td>${Math.round(res.hardness.HB)} HB · ${Math.round(res.hardness.HV)} HV · ${res.hardness.hrcText}</td></tr>
+        <tr><td>Rolling Lifetime Min Hardness (Z<sub>N</sub> = ${res.hardness.ZN.toFixed(3)})</td><td>${Math.round(res.hardness.HB)} HB · ${Math.round(res.hardness.HV)} HV · ${res.hardness.hrcText}</td></tr>
       `;
     }
     if (res.adhesion.active) {
       cardsHtml += `
-        <tr><td>Adhesion (Tabor μ_T = ${res.adhesion.taborParameter.toFixed(3)} · ${res.adhesion.model})</td><td>Pull-off JKR/DMT/COS: ${fmt(res.adhesion.pullOffJKR * fS, 4)} / ${fmt(res.adhesion.pullOffDMT * fS, 4)} / ${fmt(res.adhesion.pullOffCOS * fS, 4)} ${fU}</td></tr>
+        <tr><td>Adhesion (Tabor μ<sub>T</sub> = ${res.adhesion.taborParameter.toFixed(3)} · ${res.adhesion.model})</td><td>Pull-off JKR/DMT/COS: ${fmt(res.adhesion.pullOffJKR * fS, 4)} / ${fmt(res.adhesion.pullOffDMT * fS, 4)} / ${fmt(res.adhesion.pullOffCOS * fS, 4)} ${fU}</td></tr>
       `;
     }
     cardsHtml += `</table></div>`;
@@ -558,7 +601,9 @@ function renderActivePlot() {
   const probeEl = $('plotProbe');
 
   $('contourFieldSelect').classList.toggle('hidden', state.activePlot !== 'contour');
-  $('plotBodySelect').classList.toggle('hidden', state.activePlot === 'fd' || state.activePlot === 'surfdisp');
+  $('contourPlaneSelect').classList.toggle('hidden', state.activePlot !== 'contour' || res?.mode === 'line');
+  $('sweepParamSelect').classList.toggle('hidden', state.activePlot !== 'sweep');
+  $('plotBodySelect').classList.toggle('hidden', state.activePlot === 'fd' || state.activePlot === 'surfdisp' || state.activePlot === 'sweep');
   $('plotAxisSelect').classList.toggle(
     'hidden',
     !(state.activePlot === 'surfstress' || state.activePlot === 'surfdisp') || res?.mode === 'line'
@@ -575,6 +620,7 @@ function renderActivePlot() {
     state.lastContour = computeXZContour(res, {
       bodyIndex: state.plotBody,
       field: state.contourField,
+      plane: state.contourPlane,
       nx: 72,
       nz: 48,
     });
@@ -583,7 +629,8 @@ function renderActivePlot() {
     if (state.lastContour) {
       const lS = u.microLength.fromSI;
       const sS = u.stress.fromSI;
-      probeEl.textContent = `Peak = ${(state.lastContour.peakVal * sS).toFixed(1)} ${u.stress.label} at (x=${(state.lastContour.peakX * lS).toFixed(1)}, z=${(state.lastContour.peakZ * lS).toFixed(1)}) ${u.microLength.label} · ${dt.toFixed(1)} ms`;
+      const hAx = state.lastContour.plane === 'yz' ? 'y' : 'x';
+      probeEl.textContent = `Peak = ${(state.lastContour.peakVal * sS).toFixed(1)} ${u.stress.label} at (${hAx}=${(state.lastContour.peakX * lS).toFixed(1)}, z=${(state.lastContour.peakZ * lS).toFixed(1)}) ${u.microLength.label} · ${dt.toFixed(1)} ms`;
     }
   } else if (state.activePlot === 'surfstress') {
     state.lastSurfStress = computeSurfaceStressProfile(res, { bodyIndex: state.plotBody, axis: state.plotAxis, numPoints: 140 });
@@ -597,6 +644,10 @@ function renderActivePlot() {
     state.lastFD = computeForceDisplacement(readInputStateInSI(), 40);
     drawForceDisplacementPlot(canvas, state.lastFD, res, u);
     probeEl.textContent = `F = ${fmt(res.inputs.F * u.force.fromSI, 1)} ${u.force.label}, δ = ${fmt(res.delta * u.microLength.fromSI, 3)} ${u.microLength.label}, U = ${fmt(res.energy_mJ * u.energy.fromSI, 3)} ${u.energy.label}`;
+  } else if (state.activePlot === 'sweep') {
+    state.lastSweep = computeParametricSweep(readInputStateInSI(), state.sweepParam, 36);
+    drawParametricSweepPlot(canvas, state.lastSweep, res, u);
+    probeEl.textContent = 'Hover across the sweep to inspect Peak Pressure p₀, Safety Factor, and Stiffness Cz trade-offs.';
   }
 }
 
@@ -682,6 +733,13 @@ function initEventListeners() {
   // Materials Explorer Tab Events
   $('matSearch').addEventListener('input', renderMaterialsTable);
   $('matCatFilter').addEventListener('change', renderMaterialsTable);
+  $('matFilterPills').querySelectorAll('[data-mat-flag]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.matFlagFilter = btn.dataset.matFlag;
+      $('matFilterPills').querySelectorAll('[data-mat-flag]').forEach((b) => b.classList.toggle('active', b === btn));
+      renderMaterialsTable();
+    });
+  });
 
   $('btnAddMat').addEventListener('click', () => {
     const name = $('newMatName').value.trim();
@@ -693,25 +751,45 @@ function initEventListeners() {
       $('matMgrStatus').textContent = 'Enter valid Name, E > 0, and 0 <= ν < 0.5.';
       return;
     }
-    const id = 'custom-' + Date.now();
-    state.materials.unshift({
-      id,
-      name,
-      grade: grade || 'Custom',
-      category: 'Custom',
-      E,
-      nu,
-      yieldStrength: Number.isFinite(yieldStrength) ? yieldStrength : 300,
-      isBrittle: false,
-      cte: null,
-      tags: ['Custom'],
-    });
+    if (state.editingMatId) {
+      const target = getMatById(state.editingMatId);
+      if (target) {
+        target.name = name;
+        target.grade = grade || target.grade;
+        target.E = E;
+        target.nu = nu;
+        target.yieldStrength = Number.isFinite(yieldStrength) ? yieldStrength : target.yieldStrength;
+      }
+      state.editingMatId = null;
+      $('btnAddMat').textContent = '+ Save Material';
+      $('matMgrStatus').textContent = `Updated "${name}".`;
+    } else {
+      const id = 'custom-' + Date.now();
+      state.materials.unshift({
+        id,
+        name,
+        grade: grade || 'Custom',
+        category: 'Custom',
+        E,
+        nu,
+        yieldStrength: Number.isFinite(yieldStrength) ? yieldStrength : 300,
+        isBrittle: false,
+        cte: null,
+        density: null,
+        k: null,
+        magnetic: 'Unknown',
+        uhv: false,
+        source: 'User',
+        tags: ['Custom'],
+      });
+      $('matMgrStatus').textContent = `Added "${name}" (${state.materials.length} total).`;
+    }
     saveMaterials();
     populateMaterialSelects();
     renderMaterialsTable();
     $('newMatName').value = '';
     $('newMatGrade').value = '';
-    $('matMgrStatus').textContent = `Added "${name}" (${state.materials.length} total).`;
+    recalculate();
   });
 
   $('inputImportMats').addEventListener('change', async (ev) => {
@@ -789,9 +867,51 @@ function initEventListeners() {
     state.plotAxis = e.target.value;
     renderActivePlot();
   });
+  $('contourPlaneSelect').addEventListener('change', (e) => {
+    state.contourPlane = e.target.value;
+    renderActivePlot();
+  });
   $('contourFieldSelect').addEventListener('change', (e) => {
     state.contourField = e.target.value;
     renderActivePlot();
+  });
+  $('sweepParamSelect').addEventListener('change', (e) => {
+    state.sweepParam = e.target.value;
+    renderActivePlot();
+  });
+  $('btnExportPlotCSV').addEventListener('click', () => {
+    if (state.activePlot === 'zprofile' && state.lastProfile) {
+      const hdr = 'z_mm,sx_MPa,sy_MPa,sz_MPa,tau_max_MPa,vonMises_MPa\n';
+      const body = state.lastProfile.map((p) => `${p.z},${p.sx},${p.sy},${p.sz},${p.tau},${p.vm}`).join('\n');
+      downloadFile('OpenHertz_ZProfile.csv', hdr + body, 'text/csv');
+    } else if (state.activePlot === 'surfstress' && state.lastSurfStress) {
+      const hdr = 'pos_mm,sx_MPa,sy_MPa,sz_MPa,vonMises_MPa\n';
+      const body = state.lastSurfStress.points.map((p) => `${p.s},${p.sx},${p.sy},${p.sz},${p.vm}`).join('\n');
+      downloadFile('OpenHertz_SurfaceStress.csv', hdr + body, 'text/csv');
+    } else if (state.activePlot === 'surfdisp' && state.lastSurfDisp) {
+      const hdr = 'pos_mm,dZ_total_mm,dZ1_mm,dZ2_mm\n';
+      const body = state.lastSurfDisp.points.map((p) => `${p.s},${p.dzTotal},${p.dz1},${p.dz2}`).join('\n');
+      downloadFile('OpenHertz_SurfaceDisp.csv', hdr + body, 'text/csv');
+    } else if (state.activePlot === 'fd' && state.lastFD) {
+      const hdr = 'F_N,delta_mm,Cz_Nmm,p0_MPa\n';
+      const body = state.lastFD.map((p) => `${p.F},${p.delta},${p.Cz},${p.p0}`).join('\n');
+      downloadFile('OpenHertz_ForceDisp.csv', hdr + body, 'text/csv');
+    } else if (state.activePlot === 'sweep' && state.lastSweep) {
+      const hdr = `${state.lastSweep.param},p0_MPa,SF,Cz_Nmm,delta_mm\n`;
+      const body = state.lastSweep.points.map((p) => `${p.x},${p.p0},${p.sf},${p.Cz},${p.delta}`).join('\n');
+      downloadFile('OpenHertz_Sweep.csv', hdr + body, 'text/csv');
+    } else if (state.activePlot === 'contour' && state.lastContour) {
+      const g = state.lastContour;
+      const rows = [`x_or_y_mm,z_mm,${g.field}_MPa`];
+      for (let iz = 0; iz < g.nz; iz++) {
+        const z = (g.zMax * iz) / (g.nz - 1);
+        for (let ix = 0; ix < g.nx; ix++) {
+          const x = g.xMin + ((g.xMax - g.xMin) * ix) / (g.nx - 1);
+          rows.push(`${x.toFixed(6)},${z.toFixed(6)},${g.values[iz * g.nx + ix].toFixed(4)}`);
+        }
+      }
+      downloadFile(`OpenHertz_Contour_${g.plane}.csv`, rows.join('\n'), 'text/csv');
+    }
   });
   $('btnExportPlot').addEventListener('click', () => {
     const link = document.createElement('a');
@@ -813,14 +933,71 @@ function initEventListeners() {
       if (info) probeEl.textContent = `z=${info.z.toFixed(1)} ${u.microLength.label} | vM=${info.vm.toFixed(1)}, τ_max=${info.tau.toFixed(1)}, σ_z=${info.sz.toFixed(1)}, σ_x=${info.sx.toFixed(1)} ${u.stress.label}`;
     } else if (state.activePlot === 'contour' && state.lastContour) {
       const info = drawXZContourPlot(canvas, state.lastContour, u, { x, y });
-      if (info) probeEl.textContent = `(x=${info.x.toFixed(1)}, z=${info.z.toFixed(1)}) ${u.microLength.label} -> ${state.contourField} = ${info.value.toFixed(2)} ${u.stress.label}`;
+      const hAx = state.lastContour.plane === 'yz' ? 'y' : 'x';
+      if (info) probeEl.textContent = `(${hAx}=${info.x.toFixed(1)}, z=${info.z.toFixed(1)}) ${u.microLength.label} -> ${state.contourField} = ${info.value.toFixed(2)} ${u.stress.label}`;
     } else if (state.activePlot === 'surfstress' && state.lastSurfStress) {
       const info = drawSurfaceStressPlot(canvas, state.lastSurfStress, u, x);
       if (info) probeEl.textContent = `${state.plotAxis}=${info.s.toFixed(1)} ${u.microLength.label} | σ_x=${info.sx.toFixed(1)}, σ_y=${info.sy.toFixed(1)}, σ_z=${info.sz.toFixed(1)}, vM=${info.vm.toFixed(1)} ${u.stress.label}`;
     } else if (state.activePlot === 'surfdisp' && state.lastSurfDisp) {
       const info = drawSurfaceDisplacementPlot(canvas, state.lastSurfDisp, u, x);
       if (info) probeEl.textContent = `${state.plotAxis}=${info.s.toFixed(1)} ${u.microLength.label} | Total dZ=${info.dzTotal.toFixed(3)}, dZ₁=${info.dz1.toFixed(3)}, dZ₂=${info.dz2.toFixed(3)} ${u.microLength.label}`;
+    } else if (state.activePlot === 'sweep' && state.lastSweep && state.lastResult) {
+      const info = drawParametricSweepPlot(canvas, state.lastSweep, state.lastResult, u, x);
+      if (info) probeEl.textContent = `${info.param}=${info.x.toFixed(2)} ${info.xUnit} | p₀=${info.p0.toFixed(1)} ${u.stress.label} | SF=${info.sf.toFixed(2)} | Cz=${info.Cz.toFixed(0)} ${u.stiffness.label}`;
     }
+  });
+
+  // Pin Snapshot A for live delta comparison
+  $('btnPinSnapshot').addEventListener('click', () => {
+    const btn = $('btnPinSnapshot');
+    if (state.pinnedSnapshot) {
+      state.pinnedSnapshot = null;
+      btn.classList.remove('pinned');
+      btn.textContent = 'Pin A';
+    } else if (state.lastResult && state.lastResult.valid) {
+      state.pinnedSnapshot = {
+        p0: state.lastResult.p0,
+        Cz: state.lastResult.Cz,
+        sf: state.lastResult.plasticity.minSF,
+      };
+      btn.classList.add('pinned');
+      btn.textContent = 'Clear A';
+    }
+    recalculate();
+  });
+
+  // Shareable URL permalink
+  $('btnShareLink').addEventListener('click', async () => {
+    const si = readInputStateInSI();
+    const params = new URLSearchParams({
+      type: si.contactType,
+      R1: String(si.R1),
+      R2: String(si.R2),
+      L: String(si.L),
+      psi: String(si.psi),
+      F: String(si.force),
+      m1: $('mat1Select').value,
+      m2: $('mat2Select').value,
+      same: $('sameMaterial').checked ? '1' : '0',
+      mu: String(si.friction),
+      Q: String(si.tangentialForce),
+    });
+    const url = `${window.location.origin}${window.location.pathname}?${params.toString()}`;
+    window.history.replaceState(null, '', `?${params.toString()}`);
+    try {
+      await navigator.clipboard.writeText(url);
+      $('btnShareLink').textContent = 'Copied';
+      setTimeout(() => ($('btnShareLink').textContent = 'Link'), 1600);
+    } catch {
+      $('btnShareLink').textContent = 'URL Set';
+      setTimeout(() => ($('btnShareLink').textContent = 'Link'), 1600);
+    }
+  });
+
+  // Printable 1-page engineering PDF report
+  $('btnPrintReport').addEventListener('click', () => {
+    switchTab('results');
+    window.print();
   });
 
   $('btnExportJSON').addEventListener('click', () => {
@@ -859,6 +1036,25 @@ function initEventListeners() {
   });
 }
 
+function applyUrlParamsIfPresent() {
+  const sp = new URLSearchParams(window.location.search);
+  if (!sp.has('type') && !sp.has('F')) return;
+  if (sp.has('type')) $('contactType').value = sp.get('type');
+  updateGeometryFieldVisibility();
+  for (const [q, id] of [['R1', 'R1'], ['R2', 'R2'], ['L', 'L'], ['psi', 'psi'], ['F', 'force'], ['mu', 'friction'], ['Q', 'tangentialForce']]) {
+    if (sp.has(q)) $(id).value = sp.get(q);
+  }
+  if (sp.has('m1') && getMatById(sp.get('m1'))) {
+    $('mat1Select').value = sp.get('m1');
+    applyMaterialToBody(1, sp.get('m1'));
+  }
+  if (sp.has('same')) $('sameMaterial').checked = sp.get('same') !== '0';
+  if (sp.has('m2') && getMatById(sp.get('m2')) && !$('sameMaterial').checked) {
+    $('mat2Select').value = sp.get('m2');
+    applyMaterialToBody(2, sp.get('m2'));
+  }
+}
+
 function boot() {
   const savedTheme = localStorage.getItem(STORAGE_THEME_KEY) || 'light';
   document.documentElement.setAttribute('data-theme', savedTheme);
@@ -871,6 +1067,7 @@ function boot() {
   applyMaterialToBody(2, '100cr6');
   updateUnitLabels();
   updateGeometryFieldVisibility();
+  applyUrlParamsIfPresent();
   initEventListeners();
   applyLanguage(savedLang);
   renderHelpPanel($('helpContainer'), savedLang);

@@ -241,19 +241,22 @@ export function computeZProfile(result, bodyIndex = 1, numPoints = 120) {
 }
 
 /**
- * Generate 2D subsurface stress contour grid in the x-z plane (y = 0) for heatmap plotting.
+ * Generate 2D subsurface stress contour grid in the x-z plane (y = 0) or y-z plane (x = 0).
  * field: 'vonMises' | 'tresca' | 'txz' | 'sx' | 'sz'
+ * plane: 'xz' | 'yz'
  */
-export function computeXZContour(result, { bodyIndex = 1, field = 'vonMises', nx = 72, nz = 48 } = {}) {
+export function computeXZContour(result, { bodyIndex = 1, field = 'vonMises', plane = 'xz', nx = 72, nz = 48 } = {}) {
   if (!result || !result.valid || result.p0 <= 0) return null;
   const nu = bodyIndex === 1 ? result.inputs.nu1 : result.inputs.nu2;
   const mu = result.inputs.mu || 0;
   const slipDir = result.inputs.slipDir || 'x';
   const p0 = result.p0;
+  const useYZ = result.mode !== 'line' && plane === 'yz';
 
   // Half-width along horizontal plot axis
-  const xSpan = result.mode === 'line' ? 1.5 * result.b : 1.5 * (slipDir === 'y' ? result.b : result.a);
-  const zMax = result.mode === 'line' ? 1.6 * result.b : 1.6 * result.b;
+  const contactHalfWidth = result.mode === 'line' ? result.b : useYZ ? result.b : result.a;
+  const xSpan = 1.5 * contactHalfWidth;
+  const zMax = 1.6 * result.b;
 
   const values = new Float64Array(nx * nz);
   let minVal = Infinity;
@@ -269,17 +272,17 @@ export function computeXZContour(result, { bodyIndex = 1, field = 'vonMises', nx
       let st;
       if (result.mode === 'line') {
         st = lineStressNormalized(x / result.b, z / result.b, nu, mu);
-      } else if (slipDir === 'y') {
-        st = ellipticalStressNormalized(0, x / result.a, z / result.a, result.k, nu, mu, 'y');
+      } else if (useYZ) {
+        st = ellipticalStressNormalized(0, x / result.a, z / result.a, result.k, nu, mu, slipDir);
       } else {
-        st = ellipticalStressNormalized(x / result.a, 0, z / result.a, result.k, nu, mu, 'x');
+        st = ellipticalStressNormalized(x / result.a, 0, z / result.a, result.k, nu, mu, slipDir);
       }
 
       let val;
       if (field === 'txz') {
-        val = (slipDir === 'y' && result.mode !== 'line' ? st.tyz : st.txz) * p0;
+        val = (useYZ ? st.tyz : st.txz) * p0;
       } else if (field === 'sx') {
-        val = (slipDir === 'y' && result.mode !== 'line' ? st.sy : st.sx) * p0;
+        val = (useYZ ? st.sy : st.sx) * p0;
       } else if (field === 'sz') {
         val = st.sz * p0;
       } else {
@@ -301,11 +304,12 @@ export function computeXZContour(result, { bodyIndex = 1, field = 'vonMises', nx
   return {
     nx,
     nz,
+    plane: result.mode === 'line' ? 'xz' : plane,
     xMin: -xSpan,
     xMax: xSpan,
     zMin: 0,
     zMax,
-    contactHalfWidth: result.mode === 'line' ? result.b : slipDir === 'y' ? result.b : result.a,
+    contactHalfWidth,
     values,
     minVal,
     maxVal,
@@ -414,4 +418,61 @@ export function computeSurfaceDisplacement(result, { axis = 'x', numPoints = 140
   }
 
   return { axis: result.mode === 'line' ? 'x' : axis, halfWidth: halfW, points };
+}
+
+/**
+ * Inverse Sizing: Minimum equivalent radius R_min for target safety factor (default SF = 1.5).
+ * Exact closed-form scaling for plane contacts (sphere-plane, cylinder-plane):
+ *   3D circular: p0 ~ R^(-2/3) => R_min = R1 * (targetSF / SF)^(3/2)
+ *   2D line:     p0 ~ R^(-1/2) => R_min = R1 * (targetSF / SF)^2
+ */
+export function computeInverseSizing(result, targetSF = 1.5) {
+  if (!result || !result.valid || !Number.isFinite(result.plasticity?.minSF) || result.inputs.F <= 0) {
+    return null;
+  }
+  const sf = result.plasticity.minSF;
+  const scale = targetSF / sf;
+  const maxSafeF_target =
+    result.mode === 'line'
+      ? result.inputs.F / (scale * scale)
+      : result.inputs.F / (scale * scale * scale);
+  const minReff =
+    result.mode === 'line'
+      ? result.Reff * scale * scale
+      : result.Reff * Math.pow(scale, 1.5);
+  return {
+    targetSF,
+    maxSafeF_target,
+    minReff,
+  };
+}
+
+/**
+ * Parametric Design Sweep: sweeps Radius R1 or Normal Load F across [0.25x .. 3.0x]
+ * to visualize p0, Safety Factor, and Normal Stiffness Cz trade-offs.
+ */
+export function computeParametricSweep(state, param = 'R1', numPoints = 36) {
+  const isR1 = param === 'R1' && state.contactType !== 'elliptical' && state.contactType !== 'sphere-cup' && state.contactType !== 'cylinder-groove';
+  const activeParam = isR1 ? 'R1' : 'force';
+  const nom = Number(activeParam === 'R1' ? state.R1 : state.force);
+  if (!Number.isFinite(nom) || nom <= 0) return null;
+
+  const minV = nom * 0.25;
+  const maxV = nom * 3.0;
+  const points = [];
+  for (let i = 0; i <= numPoints; i++) {
+    const v = minV + ((maxV - minV) * i) / numPoints;
+    const probeState = { ...state, [activeParam]: v, cycles: 0, workOfAdhesion: 0 };
+    const r = calculate(probeState);
+    if (r.valid) {
+      points.push({
+        x: v,
+        p0: r.p0,
+        sf: Number.isFinite(r.plasticity.minSF) ? Math.min(r.plasticity.minSF, 20) : 20,
+        Cz: r.Cz,
+        delta: r.delta,
+      });
+    }
+  }
+  return { param: activeParam, nominal: nom, points };
 }

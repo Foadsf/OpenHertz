@@ -14,6 +14,8 @@ import { UNITS } from '../src/math/extensions.js';
 import { exportMaterialsCSV, parseMaterialsCSV, DEFAULT_MATERIALS, ENGINEERING_PRESETS } from '../src/math/materials.js';
 import {
   calculate,
+  computeInverseSizing,
+  computeParametricSweep,
   computeSurfaceDisplacement,
   computeSurfaceStressProfile,
   computeXZContour,
@@ -371,12 +373,13 @@ test('Brittle rim tensile fracture governs Zerodur optical contact safety factor
 });
 
 test('High-tech material library and engineering presets all validate and solve cleanly', () => {
-  assert.ok(DEFAULT_MATERIALS.length >= 50, `Expected >= 50 materials, got ${DEFAULT_MATERIALS.length}`);
+  assert.ok(DEFAULT_MATERIALS.length >= 80, `Expected >= 80 materials, got ${DEFAULT_MATERIALS.length}`);
   const ids = new Set();
   for (const m of DEFAULT_MATERIALS) {
     assert.ok(!ids.has(m.id), `Duplicate material id: ${m.id}`);
     ids.add(m.id);
     assert.ok(m.E > 0 && m.nu >= 0 && m.nu < 0.5 && m.yieldStrength > 0, `Invalid material: ${m.id}`);
+    assert.ok(m.density > 0 && m.k > 0 && typeof m.uhv === 'boolean', `Missing metadata on: ${m.id}`);
   }
   for (const p of ENGINEERING_PRESETS) {
     const m1 = DEFAULT_MATERIALS.find((m) => m.id === p.state.mat1);
@@ -396,4 +399,26 @@ test('High-tech material library and engineering presets all validate and solve 
     assert.equal(res.valid, true, `Preset ${p.id} failed to solve`);
     assert.ok(Number.isFinite(res.p0) && res.p0 > 0, `Preset ${p.id} invalid p0`);
   }
+});
+
+test('Inverse sizing, Y-Z elliptical contour plane, and parametric design sweep', () => {
+  const base = { contactType: 'sphere-plane', R1: 10, force: 100, E1: 210, nu1: 0.3, yield1: 2030, E2: 210, nu2: 0.3, yield2: 2030 };
+  const r = calculate(base);
+  const sz = computeInverseSizing(r, 1.5);
+  assert.ok(sz && sz.minReff > 0 && sz.maxSafeF_target > 0);
+  // Verifying inverse sizing: evaluating at R1 = sz.minReff must give SF == 1.500
+  const rCheck = calculate({ ...base, R1: sz.minReff });
+  assertClose(rCheck.plasticity.minSF, 1.5, 1e-6, 'inverse sizing R_min gives target SF=1.5');
+
+  const sweep = computeParametricSweep(base, 'R1', 20);
+  assert.equal(sweep.param, 'R1');
+  assert.equal(sweep.points.length, 21);
+  assert.ok(sweep.points[20].p0 < sweep.points[0].p0, 'larger radius lowers peak pressure');
+
+  const rEll = calculate({ contactType: 'elliptical', R1x: 10, R1y: 35, R2xInf: true, R2yInf: true, force: 1000, E1: 210, nu1: 0.3, E2: 210, nu2: 0.3 });
+  const gXZ = computeXZContour(rEll, { plane: 'xz', nx: 24, nz: 16 });
+  const gYZ = computeXZContour(rEll, { plane: 'yz', nx: 24, nz: 16 });
+  assert.equal(gXZ.plane, 'xz');
+  assert.equal(gYZ.plane, 'yz');
+  assert.ok(gXZ.contactHalfWidth > gYZ.contactHalfWidth, 'X-Z half-width a > Y-Z half-width b');
 });

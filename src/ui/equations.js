@@ -91,12 +91,17 @@ export function buildEquationsList(result) {
     );
   }
 
-  // Always include extension formulas if active or as reference
+  // Always include extension formulas (Cattaneo-Mindlin, ductile/brittle failure, roughness/adhesion)
   items.push(
     {
-      title: 'Yield Criteria & Onset Safety Factor',
-      ref: 'von Mises / Tresca',
-      tex: String.raw`\sigma_{\text{vM}} = \sqrt{\frac{1}{2}\!\left[(\sigma_1-\sigma_2)^2 + (\sigma_2-\sigma_3)^2 + (\sigma_3-\sigma_1)^2\right]}, \qquad \tau_{\max} = \frac{\sigma_1 - \sigma_3}{2}, \qquad \mathrm{SF} = \frac{\sigma_Y}{\sigma_{\text{vM,max}}}`,
+      title: 'Cattaneo-Mindlin Partial Slip & Cyclic Fretting Dissipation',
+      ref: 'Cattaneo (1938) / Mindlin (1949) / Mindlin & Deresiewicz (1953)',
+      tex: String.raw`\frac{c}{a} = \left(1 - \frac{Q}{\mu F}\right)^{1/3}, \quad \delta_t = \frac{3\mu F}{2 C_t}\!\left[1 - \left(1 - \frac{Q}{\mu F}\right)^{2/3}\right], \quad \Delta W = \frac{9\mu^2 F^2}{5 C_t}\!\left[1 - (1-r)^{5/3} - \frac{5}{6}r\!\left(1 + (1-r)^{2/3}\right)\right]`,
+    },
+    {
+      title: 'Ductile Yield (von Mises) & Brittle Rim Fracture (Rankine / Griffith)',
+      ref: 'Johnson (2003) / Green (2005)',
+      tex: String.raw`\mathrm{SF}_{\text{ductile}} = \frac{\sigma_Y}{\sigma_{\text{vM,max}}}, \qquad \mathrm{SF}_{\text{brittle}} = \min\!\left(\frac{\sigma_t}{\sigma_{\text{rim,max}}},\; \frac{8\,\sigma_t}{\sigma_{\text{vM,max}}}\right), \qquad F_{\max} = F \cdot \mathrm{SF}^{3}\;\text{(3D)}\;\big/\;F \cdot \mathrm{SF}^{2}\;\text{(2D)}`,
     },
     {
       title: 'Surface Roughness (Greenwood-Tripp), Lifetime & Adhesion',

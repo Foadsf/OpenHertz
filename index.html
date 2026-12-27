@@ -157,7 +157,7 @@
             <input id="nu1" type="number" step="0.01" min="0" max="0.499" value="0.30">
           </div>
           <div class="field">
-            <label for="yield1" data-tip="Yield strength (ductile) or tensile/flexural strength (brittle) of Body 1."><span>σ_y₁</span><span class="unit-tag" data-unit-kind="stress">MPa</span></label>
+            <label for="yield1" data-tip="Yield strength (ductile) or tensile/flexural strength (brittle) of Body 1."><span>σ<sub>y1</sub></span><span class="unit-tag" data-unit-kind="stress">MPa</span></label>
             <input id="yield1" type="number" step="any" value="2030">
           </div>
         </div>
@@ -183,7 +183,7 @@
               <input id="nu2" type="number" step="0.01" min="0" max="0.499" value="0.30">
             </div>
             <div class="field">
-              <label for="yield2"><span>σ_y₂</span><span class="unit-tag" data-unit-kind="stress">MPa</span></label>
+              <label for="yield2"><span>σ<sub>y2</sub></span><span class="unit-tag" data-unit-kind="stress">MPa</span></label>
               <input id="yield2" type="number" step="any" value="2030">
             </div>
           </div>
@@ -252,6 +252,9 @@
         <button type="button" class="tab-btn" data-tab="help" id="tabBtnHelp">Validation &amp; Help</button>
         <div class="tab-actions">
           <span id="perfPill" class="perf-note">0.00 ms</span>
+          <button id="btnPinSnapshot" type="button" class="btn btn-sm" title="Pin current case as baseline A to compare live deltas">Pin A</button>
+          <button id="btnShareLink" type="button" class="btn btn-sm" title="Copy shareable URL with current inputs">Link</button>
+          <button id="btnPrintReport" type="button" class="btn btn-sm" title="Print / Save PDF engineering calculation sheet">Print</button>
           <button id="btnExportCSV" type="button" class="btn btn-sm">CSV</button>
           <button id="btnExportJSON" type="button" class="btn btn-sm">JSON</button>
         </div>
@@ -265,16 +268,17 @@
         <div id="resultsCards" class="results-grid"></div>
       </div>
 
-      <!-- TAB 2: INTERACTIVE PLOTS (5 MODES) -->
+      <!-- TAB 2: INTERACTIVE PLOTS (6 MODES) -->
       <div id="tab-plots" class="tab-pane">
         <div class="plot-toolbar">
           <div class="plot-controls">
             <select id="plotTypeSelect" aria-label="Plot Type">
               <option value="zprofile">1D Subsurface Stress along Z-Axis</option>
-              <option value="contour">2D Subsurface Stress Contour (X-Z Plane)</option>
+              <option value="contour">2D Subsurface Stress Contour (X-Z / Y-Z)</option>
               <option value="surfstress">1D Surface Stress at z = 0 (X / Y Axis)</option>
               <option value="surfdisp">1D Surface Displacement dZ (X / Y Axis)</option>
               <option value="fd">Force vs Displacement F(δ)</option>
+              <option value="sweep">Parametric Design Sweep (R₁ / F)</option>
             </select>
             <select id="plotBodySelect" aria-label="Target Body">
               <option value="1">Body 1</option>
@@ -284,15 +288,26 @@
               <option value="x">Along X-Axis (a)</option>
               <option value="y">Along Y-Axis (b)</option>
             </select>
+            <select id="contourPlaneSelect" class="hidden" aria-label="Contour Plane">
+              <option value="xz">X-Z Plane (a)</option>
+              <option value="yz">Y-Z Plane (b)</option>
+            </select>
             <select id="contourFieldSelect" class="hidden" aria-label="Contour Field">
-              <option value="vonMises">von Mises Stress σ_vM</option>
-              <option value="tresca">Tresca Max Shear τ_max</option>
-              <option value="txz">Orthogonal Shear τ_xz</option>
-              <option value="sx">Lateral Stress σ_x</option>
-              <option value="sz">Normal Stress σ_z</option>
+              <option value="vonMises">von Mises Stress</option>
+              <option value="tresca">Tresca Max Shear</option>
+              <option value="txz">Orthogonal Shear</option>
+              <option value="sx">Lateral Stress</option>
+              <option value="sz">Normal Stress</option>
+            </select>
+            <select id="sweepParamSelect" class="hidden" aria-label="Sweep Parameter">
+              <option value="R1">Sweep Radius R₁</option>
+              <option value="force">Sweep Load F</option>
             </select>
           </div>
-          <button id="btnExportPlot" type="button" class="btn btn-sm">Download PNG</button>
+          <div style="display:flex; gap:6px;">
+            <button id="btnExportPlotCSV" type="button" class="btn btn-sm">CSV</button>
+            <button id="btnExportPlot" type="button" class="btn btn-sm">Download PNG</button>
+          </div>
         </div>
         <div class="canvas-wrap">
           <canvas id="plotCanvas"></canvas>
@@ -308,14 +323,22 @@
       <!-- TAB 4: HIGH-TECH MATERIAL LIBRARY EXPLORER & CRUD -->
       <div id="tab-materials" class="tab-pane">
         <div class="mat-toolbar">
-          <input id="matSearch" type="search" placeholder="Search materials, grades (1.3505, Zerodur, SiSiC, UHV, Non-magnetic)...">
+          <input id="matSearch" type="search" placeholder="Search 88 grades (1.3505, Zerodur, SiSiC, Shapal, MuMetal, AlBeMet, UHV)...">
           <select id="matCatFilter"></select>
           <label class="btn btn-sm">
             Import CSV
             <input id="inputImportMats" type="file" accept=".csv,.txt" class="hidden">
           </label>
           <button id="btnExportMats" type="button" class="btn btn-sm">Export CSV</button>
-          <button id="btnResetMats" type="button" class="btn btn-sm">Reset Defaults</button>
+          <button id="btnResetMats" type="button" class="btn btn-sm">Reset</button>
+        </div>
+
+        <div class="mat-filter-pills" id="matFilterPills">
+          <button type="button" class="preset-pill active" data-mat-flag="all">All Grades</button>
+          <button type="button" class="preset-pill" data-mat-flag="uhv">UHV Ready</button>
+          <button type="button" class="preset-pill" data-mat-flag="nonmag">Non-Magnetic</button>
+          <button type="button" class="preset-pill" data-mat-flag="lowcte">Ultra-Low CTE (&lt;2 ppm/K)</button>
+          <button type="button" class="preset-pill" data-mat-flag="brittle">Brittle Ceramics &amp; Glasses</button>
         </div>
 
         <div class="mat-form-bar">
@@ -324,7 +347,7 @@
           <input id="newMatE" type="number" step="any" placeholder="E [GPa]">
           <input id="newMatNu" type="number" step="0.01" placeholder="ν [-]">
           <input id="newMatSy" type="number" step="any" placeholder="σ_y [MPa]">
-          <button id="btnAddMat" type="button" class="btn btn-primary btn-sm">+ Add Material</button>
+          <button id="btnAddMat" type="button" class="btn btn-primary btn-sm">+ Save Material</button>
         </div>
         <div id="matMgrStatus" class="unit-tag" style="margin-bottom: 8px;"></div>
 
@@ -333,11 +356,12 @@
             <thead>
               <tr>
                 <th>Material &amp; Grade</th>
-                <th>Category</th>
                 <th style="text-align:right">E [GPa]</th>
                 <th style="text-align:right">ν</th>
-                <th style="text-align:right">σ_y [MPa]</th>
+                <th style="text-align:right">σ<sub>y</sub> [MPa]</th>
                 <th style="text-align:right">CTE</th>
+                <th style="text-align:right">ρ / k</th>
+                <th>UHV · Mag</th>
                 <th>Actions</th>
               </tr>
             </thead>

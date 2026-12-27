@@ -32,18 +32,19 @@ Try it live at **[foadsf.github.io/OpenHertz](https://foadsf.github.io/OpenHertz
   - **Ductile Yield & Brittle Rim Fracture**: Per-body safety factor, inverse maximum safe load $F_{\max}$, ductile subsurface von Mises yield, and Rankine/Griffith rim tensile ring-cracking checks for brittle glasses and ceramics
 
 ### Interactive UI/UX & Engineering Tools
-- **Swiss-Precision Minimal Interface**: Quick-start precision engineering presets, live KPI safety bar, collapsible Body 2 and Advanced Physics panels, and zero-clutter side-by-side stress tables
-- **Offline Native Browser LaTeX Equations**: Self-hosted KaTeX (`vendor/katex/`) renders crisp equations 100% offline with zero external CDN dependency
-- **5 Interactive High-DPI Canvas Plots**:
+- **Swiss-Precision Minimal Interface**: 6 quick-start precision presets, live KPI safety bar, **Pin A** live snapshot comparison deltas, shareable URL permalinks, 1-page **Print / PDF** engineering calculation sheet, collapsible Body 2 and Advanced Physics drawers, and inverse sizing ($R_{\min}$, $F_{\max}$ for target $\mathrm{SF}=1.5$)
+- **Offline Native Browser LaTeX Equations**: Self-hosted KaTeX (`vendor/katex/`) renders all Hertz, Mindlin, Cattaneo-Mindlin partial-slip, brittle rim fracture, roughness, and adhesion equations 100% offline with zero CDN dependency
+- **6 Interactive High-DPI Canvas Plots (with PNG & CSV Data Export)**:
   - 1D Z-axis subsurface stress depth profile ($\sigma_x, \sigma_y, \sigma_z, \tau_{\max}, \sigma_{\text{vM}}$) with hover crosshair readout
-  - 2D $X$-$Z$ subsurface stress contour heatmap with perceptual colormap, live cursor stress probe, and peak marker
+  - 2D $X$-$Z$ and $Y$-$Z$ subsurface stress contour heatmaps with marching-squares iso-stress lines, perceptual colormap, live cursor stress probe, and peak marker
   - 1D Surface stress distribution along $X$ or $Y$ axis at $z = 0$ (compressive core + rim tensile peaks)
   - 1D Surface vertical displacement profile $dZ(x)$ / $dZ(y)$ inside and outside the contact zone
   - Force-displacement $F(\delta)$ curve with elastic strain energy shading
+  - Parametric Design Sweep ($p_0$ and Safety Factor vs Radius $R_1$ or Load $F$)
 - **In-App Validation, Traceability & Literature Tab**: Live GNU Octave + Elmer FEM CI benchmark table, equation-to-reference traceability matrix, and 20 peer-reviewed citations
 - **Bilingual UI (EN / NL) & SI / Imperial Units**: Instant English/Dutch switch and bidirectional SI/Imperial conversion
-- **52-Material High-Tech Precision Library**: Searchable Materials tab tailored for semiconductor lithography, optical metrology, UHV analytical instruments, and EU/DIN bearings (Zerodur, ULE 7972, Clearceram-Z, Fused Silica, Sapphire, Silicon `<100>`, SiSiC, SSiC, Si3N4, Al2O3, AlN, ZrO2, Cordierite, Macor, 100Cr6/1.3505, 440C/1.4125, Stavax ESR, 42CrMo4, 316L/1.4404, 17-4PH, Maraging 300, Invar 36, Kovar, Inconel 718, EN AW-6082, Ti-6Al-4V, CuBe2, WC-6%Co, TZM Mo, Vespel SP-1, PEEK, PEEK-CF30, Torlon) with Add, Delete, Reset, and CSV import/export
-- **Export**: One-click JSON, CSV, and PNG plot export; responsive light/dark desktop and mobile layout
+- **88-Material High-Tech Precision Library**: Searchable Materials tab with UHV, Non-Magnetic, Ultra-Low CTE, and Brittle filter pills, density $\rho$, thermal conductivity $k$, magnetic state, UHV rating, datasheet references, inline Edit/Add/Delete/Reset, and CSV import/export (covering Zerodur, ULE 7972, Clearceram-Z, Fused Silica, CaF2, Sapphire, Ruby, ZnSe, Ge, CVD Diamond, Silicon `<100>`, SiSiC, SSiC, CVD SiC, Si3N4, Al2O3, AlN, Shapal Hi-M Soft, ZrO2, Cordierite, Macor, h-BN, AlSiC-9, AlBeMet AM162, Beryllium, 100Cr6/1.3505, M50, 440C/1.4125, Cronidur 30, Stavax ESR, Sverker 21, Vanadis 4E, Toolox 44, 16MnCr5, 42CrMo4, 316L/1.4404, 316LVM/1.4435, 17-4PH, Maraging 300, Invar 36, Super Invar, Kovar, MuMetal/Permalloy 80, Inconel 718, Hastelloy C-276, MP35N, Elgiloy, EN AW-6082, Alca 5/MIC-6, Ti-6Al-4V, Ti Gr.2, CuBe2, CuCr1Zr, OFHC Cu, WC-6%Co, Non-magnetic WC-Ni, TZM Mo, W, Ta, Ag, Au, Vespel SP-1, Kapton, PEEK, PEEK-CF30, Torlon, Ultem, PCTFE, Ertalyte, POM-C, UHMW-PE, PTFE)
+- **Export**: One-click JSON, CSV, Plot CSV, PNG plot, shareable URL link, and printable PDF report; responsive light/dark desktop and mobile layout
 
 ---
 
