@@ -82,17 +82,20 @@ if (fs.existsSync(zNamesPath) && fs.existsSync(zDataPath)) {
   const idxCoord2 = colMap['coordinate 2'];
   const idxU2 = colMap['displacement 2'];
   const idxVM = colMap['vonmises'];
+  const idxTresca = colMap['tresca'];
   const idxSxx = colMap['stress_xx'];
   const idxSyy = colMap['stress_yy'];
 
-  // Extract Elmer peak subsurface von Mises & depth along z-axis, plus center displacement
+  // Extract Elmer peak subsurface von Mises, Tresca, & depth along z-axis, plus center displacement
   let elmerVmMax = 0;
+  let elmerTauMax = 0;
   let elmerZVm = 0;
   let elmerCenterU2 = 0;
   let minZ = Infinity;
   for (const row of zRows) {
     const z = row[idxCoord2];
     const vm = row[idxVM];
+    const tresca = idxTresca !== undefined ? row[idxTresca] * 0.5 : 0; // Elmer 'tresca' = sigma1 - sigma3 = 2 * tau_max
     if (z < minZ) {
       minZ = z;
       elmerCenterU2 = row[idxU2];
@@ -100,6 +103,9 @@ if (fs.existsSync(zNamesPath) && fs.existsSync(zDataPath)) {
     if (vm > elmerVmMax) {
       elmerVmMax = vm;
       elmerZVm = z;
+    }
+    if (tresca > elmerTauMax) {
+      elmerTauMax = tresca;
     }
   }
 
@@ -116,12 +122,16 @@ if (fs.existsSync(zNamesPath) && fs.existsSync(zDataPath)) {
   }
 
   const rSph = calculate({ contactType: 'sphere-plane', R1: 10, force: 100, E1: 210, nu1: 0.30, E2: 210, nu2: 0.30 });
-  // Note: half-space deflection is delta1 = delta / 2 (one elastic body); finite domain 16a adds ~2.5% rigid-base truncation
-  check('Elmer FEM half-space u_z(0,0) [mm]', rSph.delta1, elmerCenterU2, 0.05);
-  check('Elmer FEM subsurface vM_max [MPa]', rSph.body1.vm, elmerVmMax, 0.025);
-  check('Elmer FEM peak depth z_vM [mm]', rSph.body1.zVm, elmerZVm, 0.06);
+  // Half-space deflection delta1 = delta / 2 (one elastic body); 32a finite-box truncation is ~2.2%
+  check('Elmer FEM half-space u_z(0,0) [mm]', rSph.delta1, elmerCenterU2, 0.03);
+  check('Elmer FEM subsurface vM_max [MPa]', rSph.body1.vm, elmerVmMax, 0.015);
+  check('Elmer FEM subsurface tau_max [MPa]', rSph.body1.tau, elmerTauMax, 0.015);
+  check('Elmer FEM peak depth z_vM [mm]', rSph.body1.zVm, elmerZVm, 0.025);
   if (idxSxx !== undefined && sRows.length > 0) {
-    check('Elmer FEM rim tensile s_r(a) [MPa]', rSph.body1.tensileAtA, elmerRimSr, 0.08);
+    check('Elmer FEM rim tensile s_r(a) [MPa]', rSph.body1.tensileAtA, elmerRimSr, 0.05);
+  } else {
+    console.error('  [FAIL] Elmer FEM surface_profile.dat had 0 rows!');
+    failed++;
   }
 }
 

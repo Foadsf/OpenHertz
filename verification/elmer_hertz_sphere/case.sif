@@ -45,15 +45,15 @@ Solver 2
   Procedure = "SaveData" "SaveLine"
   Filename = "z_axis_profile.dat"
   Polyline Coordinates(2,2) = 0.0 0.0 0.0 0.40
-  Polyline Divisions(1) = 120
+  Polyline Divisions(1) = 400
 End
 
 Solver 3
   Exec Solver = After Simulation
   Procedure = "SaveData" "SaveLine"
   Filename = "surface_profile.dat"
-  Polyline Coordinates(2,2) = 0.0 0.0 0.40 0.0
-  Polyline Divisions(1) = 100
+  Polyline Coordinates(2,2) = 0.001 0.0005 0.40 0.0005
+  Polyline Divisions(1) = 200
 End
 
 Equation 1

@@ -5,12 +5,12 @@
 // Graded mesh refined heavily in contact zone r <= 0.30 mm, z <= 0.30 mm.
 
 a = 0.186630956;
-Rdom = 3.0;
-Hdom = 3.0;
+Rdom = 6.0;
+Hdom = 6.0;
 
-lc_fine = 0.008;   // ~23 elements across contact radius a
+lc_fine = 0.006;   // ~31 P2 elements across contact radius a
 lc_mid  = 0.030;
-lc_far  = 0.250;
+lc_far  = 0.400;
 
 // Contact patch & top surface (z = 0)
 Point(1) = {0,     0, 0, lc_fine};
