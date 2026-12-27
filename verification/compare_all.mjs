@@ -86,49 +86,56 @@ if (fs.existsSync(zNamesPath) && fs.existsSync(zDataPath)) {
   const idxSxx = colMap['stress_xx'];
   const idxSyy = colMap['stress_yy'];
 
-  // Extract Elmer peak subsurface von Mises, Tresca, & depth along z-axis, plus center displacement
+  // Extract Elmer peak subsurface von Mises, Tresca, & depth along z-axis, plus center displacement & surface pressure
   let elmerVmMax = 0;
   let elmerTauMax = 0;
   let elmerZVm = 0;
   let elmerCenterU2 = 0;
+  let elmerCenterSz = 0;
   let minZ = Infinity;
   for (const row of zRows) {
     const z = row[idxCoord2];
     const vm = row[idxVM];
-    const tresca = idxTresca !== undefined ? row[idxTresca] * 0.5 : 0; // Elmer 'tresca' = sigma1 - sigma3 = 2 * tau_max
+    const tau = idxTresca !== undefined ? row[idxTresca] : 0; // Elmer 'tresca' outputs tau_max = (sigma1 - sigma3)/2
     if (z < minZ) {
       minZ = z;
       elmerCenterU2 = row[idxU2];
+      elmerCenterSz = row[idxSyy];
     }
     if (vm > elmerVmMax) {
       elmerVmMax = vm;
       elmerZVm = z;
     }
-    if (tresca > elmerTauMax) {
-      elmerTauMax = tresca;
+    if (tau > elmerTauMax) {
+      elmerTauMax = tau;
     }
   }
 
-  // Extract Elmer surface rim tensile stress near r = a = 0.186631 mm
-  let elmerRimSr = 0;
-  let bestRimDist = Infinity;
+  // Extract Elmer exterior free-surface radial tensile stress at r = 1.25 * a (smooth region outside rim slope singularity)
+  const rProbe = 1.25 * 0.186630956;
+  let elmerSurfSr = 0;
+  let bestDist = Infinity;
+  let actualR = rProbe;
   for (const row of sRows) {
     const r = row[idxCoord1];
-    const d = Math.abs(r - 0.186630956);
-    if (d < bestRimDist) {
-      bestRimDist = d;
-      elmerRimSr = row[idxSxx];
+    const d = Math.abs(r - rProbe);
+    if (d < bestDist) {
+      bestDist = d;
+      elmerSurfSr = row[idxSxx];
+      actualR = r;
     }
   }
 
   const rSph = calculate({ contactType: 'sphere-plane', R1: 10, force: 100, E1: 210, nu1: 0.30, E2: 210, nu2: 0.30 });
-  // Half-space deflection delta1 = delta / 2 (one elastic body); 32a finite-box truncation is ~2.2%
+  const expectedSurfSr = rSph.body1.tensileAtA * Math.pow(rSph.a / actualR, 2);
+  // Half-space deflection delta1 = delta / 2 (one elastic body); 32a finite-box truncation is ~2.1%
   check('Elmer FEM half-space u_z(0,0) [mm]', rSph.delta1, elmerCenterU2, 0.03);
-  check('Elmer FEM subsurface vM_max [MPa]', rSph.body1.vm, elmerVmMax, 0.015);
-  check('Elmer FEM subsurface tau_max [MPa]', rSph.body1.tau, elmerTauMax, 0.015);
-  check('Elmer FEM peak depth z_vM [mm]', rSph.body1.zVm, elmerZVm, 0.025);
+  check('Elmer FEM center pressure s_z(0,0) [MPa]', -rSph.p0, elmerCenterSz, 0.02);
+  check('Elmer FEM subsurface vM_max [MPa]', rSph.body1.vm, elmerVmMax, 0.01);
+  check('Elmer FEM subsurface tau_max [MPa]', rSph.body1.tau, elmerTauMax, 0.01);
+  check('Elmer FEM peak depth z_vM [mm]', rSph.body1.zVm, elmerZVm, 0.02);
   if (idxSxx !== undefined && sRows.length > 0) {
-    check('Elmer FEM rim tensile s_r(a) [MPa]', rSph.body1.tensileAtA, elmerRimSr, 0.05);
+    check('Elmer FEM surface tensile s_r(1.25a) [MPa]', expectedSurfSr, elmerSurfSr, 0.04);
   } else {
     console.error('  [FAIL] Elmer FEM surface_profile.dat had 0 rows!');
     failed++;
