@@ -1,21 +1,21 @@
 /**
  * High-DPI Interactive HTML5 Canvas Engineering Plots:
- * 1. 1D Z-Axis Subsurface Stress Depth Profile (with hover crosshair readout)
- * 2. 2D X-Z Subsurface Stress Contour Heatmap (perceptual colormap + click/hover probe)
- * 3. Force-Displacement F(delta) Curve
+ * 1. 1D Z-Axis Subsurface Stress Depth Profile (yield limit, Pin A overlay, hover tooltip)
+ * 2. 2D X-Z / Y-Z Subsurface Stress Contour Heatmap (iso-lines, lockable colorbar, hover tooltip)
+ * 3. Surface Stress Distribution (z = 0)
+ * 4. Surface Deflection Profile dZ
+ * 5. Force-Displacement F(delta) Curve (safe load limit, interactive hover readout)
+ * 6. Parametric Design Sweep (p0 & Safety Factor vs R1 or F)
  */
 
-/**
- * Perceptual Turbo-inspired RGB LUT (256 entries) for clean engineering heatmaps.
- */
 function buildColormap() {
   const stops = [
-    [0.0, [18, 58, 99]],     // Deep Navy
-    [0.2, [33, 113, 181]],   // Steel Blue
-    [0.4, [12, 166, 152]],   // Teal
-    [0.6, [122, 209, 81]],   // Green-Yellow
-    [0.8, [245, 166, 35]],   // Amber
-    [1.0, [198, 40, 40]],    // Deep Red
+    [0.0, [18, 58, 99]],
+    [0.2, [33, 113, 181]],
+    [0.4, [12, 166, 152]],
+    [0.6, [122, 209, 81]],
+    [0.8, [245, 166, 35]],
+    [1.0, [198, 40, 40]],
   ];
   const lut = new Uint8ClampedArray(256 * 3);
   for (let i = 0; i < 256; i++) {
@@ -55,18 +55,103 @@ function setupCanvas(canvas) {
 
 function getThemeColors() {
   const cs = getComputedStyle(document.documentElement);
+  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
   return {
+    dark,
     bg: cs.getPropertyValue('--plot-bg').trim() || '#ffffff',
     grid: cs.getPropertyValue('--border-subtle').trim() || '#e2e8f0',
     axis: cs.getPropertyValue('--text-muted').trim() || '#475569',
     text: cs.getPropertyValue('--text-primary').trim() || '#0f172a',
+    tipBg: dark ? 'rgba(15, 23, 42, 0.94)' : 'rgba(255, 255, 255, 0.95)',
+    tipBorder: dark ? 'rgba(148, 163, 184, 0.35)' : 'rgba(15, 23, 42, 0.16)',
   };
 }
 
+function drawDot(ctx, x, y, color, bg) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, 4.5, 0, 2 * Math.PI);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = bg;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawTooltip(ctx, anchorX, anchorY, title, items, box, theme) {
+  ctx.save();
+  ctx.font = '600 11px system-ui, sans-serif';
+  let maxW = ctx.measureText(title).width;
+  ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+  for (const it of items) {
+    const w = ctx.measureText(it.text).width + (it.color ? 14 : 0);
+    if (w > maxW) maxW = w;
+  }
+  const padX = 10;
+  const padY = 8;
+  const lineH = 16;
+  const tw = maxW + padX * 2;
+  const th = padY * 2 + lineH * (items.length + 1) + 2;
+
+  let tx = anchorX + 14;
+  if (tx + tw > box.right - 6) tx = anchorX - tw - 14;
+  if (tx < box.left + 4) tx = box.left + 4;
+  let ty = anchorY - th / 2;
+  if (ty < box.top + 4) ty = box.top + 4;
+  if (ty + th > box.bottom - 4) ty = box.bottom - th - 4;
+
+  // Rounded box
+  ctx.shadowColor = 'rgba(0,0,0,0.16)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 3;
+  ctx.fillStyle = theme.tipBg;
+  ctx.strokeStyle = theme.tipBorder;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  const r = 6;
+  ctx.moveTo(tx + r, ty);
+  ctx.lineTo(tx + tw - r, ty);
+  ctx.quadraticCurveTo(tx + tw, ty, tx + tw, ty + r);
+  ctx.lineTo(tx + tw, ty + th - r);
+  ctx.quadraticCurveTo(tx + tw, ty + th, tx + tw - r, ty + th);
+  ctx.lineTo(tx + r, ty + th);
+  ctx.quadraticCurveTo(tx, ty + th, tx, ty + th - r);
+  ctx.lineTo(tx, ty + r);
+  ctx.quadraticCurveTo(tx, ty, tx + r, ty);
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.stroke();
+
+  // Header
+  ctx.fillStyle = theme.text;
+  ctx.font = '600 11px system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(title, tx + padX, ty + padY + 11);
+
+  // Items
+  ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+  items.forEach((it, idx) => {
+    const yy = ty + padY + 11 + (idx + 1) * lineH + 2;
+    let ox = tx + padX;
+    if (it.color) {
+      ctx.fillStyle = it.color;
+      ctx.beginPath();
+      ctx.arc(ox + 4, yy - 3.5, 3.5, 0, 2 * Math.PI);
+      ctx.fill();
+      ox += 13;
+    }
+    ctx.fillStyle = theme.text;
+    ctx.fillText(it.text, ox, yy);
+  });
+  ctx.restore();
+}
+
 /**
- * Draw 1D Z-Axis Stress Profile.
+ * 1. Draw 1D Z-Axis Stress Profile.
  */
-export function drawZProfilePlot(canvas, profile, unitCfg, hoverX = null) {
+export function drawZProfilePlot(canvas, profile, unitCfg, hoverX = null, opts = {}) {
   const { ctx, w, h } = setupCanvas(canvas);
   const theme = getThemeColors();
   ctx.fillStyle = theme.bg;
@@ -84,22 +169,44 @@ export function drawZProfilePlot(canvas, profile, unitCfg, hoverX = null) {
   const pw = w - pad.l - pad.r;
   const ph = h - pad.t - pad.b;
 
-  const zScale = unitCfg.microLength.fromSI; // mm -> um or mil
-  const sScale = unitCfg.stress.fromSI; // MPa -> MPa or psi
+  const zScale = unitCfg.microLength.fromSI;
+  const sScale = unitCfg.stress.fromSI;
 
-  const zMax = profile[profile.length - 1].z * zScale;
+  let zMax = profile[profile.length - 1].z * zScale;
   let yMin = 0;
   let yMax = 0;
+  let peakVM = 0;
   for (const pt of profile) {
+    if (pt.vm * sScale > peakVM) peakVM = pt.vm * sScale;
     for (const k of ['sx', 'sy', 'sz', 'tau', 'vm']) {
       const v = pt[k] * sScale;
       if (v < yMin) yMin = v;
       if (v > yMax) yMax = v;
     }
   }
+  if (opts.pinnedProfile && opts.pinnedProfile.length) {
+    const pZmax = opts.pinnedProfile[opts.pinnedProfile.length - 1].z * zScale;
+    if (pZmax > zMax) zMax = pZmax;
+    for (const pt of opts.pinnedProfile) {
+      if (pt.vm * sScale > yMax) yMax = pt.vm * sScale;
+    }
+  }
+  const yieldScaled = opts.yieldLimit > 0 ? opts.yieldLimit * sScale : null;
+  // Include material yield limit line in the viewport when within 2.8x of peak von Mises
+  // so changing load F visibly moves the von Mises curve toward/past the yield line!
+  if (yieldScaled !== null && yieldScaled <= peakVM * 2.8) {
+    yMax = Math.max(yMax, yieldScaled * 1.08);
+  }
   const yPad = Math.max(1e-6, (yMax - yMin) * 0.08);
   yMin -= yPad;
   yMax += yPad;
+
+  if (opts.lockedBounds) {
+    zMax = opts.lockedBounds.zMax;
+    yMin = opts.lockedBounds.yMin;
+    yMax = opts.lockedBounds.yMax;
+  }
+  canvas._lastBounds = { zMax, yMin, yMax };
 
   const toX = (zVal) => pad.l + (zVal / zMax) * pw;
   const toY = (sVal) => pad.t + ph - ((sVal - yMin) / (yMax - yMin)) * ph;
@@ -134,17 +241,58 @@ export function drawZProfilePlot(canvas, profile, unitCfg, hoverX = null) {
     ctx.fillText(yv.toFixed(0), pad.l - 8, py + 4);
   }
 
+  // Clip plot region for curves
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(pad.l, pad.t, pw, ph);
+  ctx.clip();
+
   // Zero stress horizontal axis
   if (yMin < 0 && yMax > 0) {
     ctx.strokeStyle = theme.axis;
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
     ctx.moveTo(pad.l, toY(0));
     ctx.lineTo(pad.l + pw, toY(0));
     ctx.stroke();
   }
 
-  // Series
+  // Material Yield / Limit reference line
+  if (yieldScaled !== null && yieldScaled >= yMin && yieldScaled <= yMax) {
+    const yLim = toY(yieldScaled);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(198, 40, 40, 0.65)';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(pad.l, yLim);
+    ctx.lineTo(pad.l + pw, yLim);
+    ctx.stroke();
+    ctx.fillStyle = '#c62828';
+    ctx.font = '600 10.5px system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    const limLbl = opts.isBrittle ? `Brittle limit σ_t = ${yieldScaled.toFixed(0)} ${unitCfg.stress.label}` : `Yield limit σ_Y = ${yieldScaled.toFixed(0)} ${unitCfg.stress.label}`;
+    ctx.fillText(limLbl, pad.l + pw - 8, yLim - 5);
+    ctx.restore();
+  }
+
+  // Pinned Design A ghost overlay (von Mises)
+  if (opts.pinnedProfile && opts.pinnedProfile.length) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(198, 40, 40, 0.35)';
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    opts.pinnedProfile.forEach((pt, idx) => {
+      const px = toX(pt.z * zScale);
+      const py = toY(pt.vm * sScale);
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+    ctx.restore();
+  }
+
   const series = [
     { key: 'vm', label: 'von Mises', color: '#c62828', width: 2.4 },
     { key: 'tau', label: 'Tresca τ_max', color: '#b86e18', width: 2.2 },
@@ -168,6 +316,7 @@ export function drawZProfilePlot(canvas, profile, unitCfg, hoverX = null) {
     ctx.stroke();
     ctx.restore();
   }
+  ctx.restore(); // end clip
 
   // Legend top bar
   let lx = pad.l;
@@ -178,7 +327,18 @@ export function drawZProfilePlot(canvas, profile, unitCfg, hoverX = null) {
     ctx.fillRect(lx, 10, 12, 3);
     ctx.fillStyle = theme.text;
     ctx.fillText(s.label, lx + 16, 15);
-    lx += ctx.measureText(s.label).width + 30;
+    lx += ctx.measureText(s.label).width + 28;
+  }
+  if (opts.pinnedProfile) {
+    ctx.strokeStyle = 'rgba(198, 40, 40, 0.55)';
+    ctx.setLineDash([3, 2]);
+    ctx.beginPath();
+    ctx.moveTo(lx, 11.5);
+    ctx.lineTo(lx + 12, 11.5);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = theme.axis;
+    ctx.fillText('Pin A (vM)', lx + 16, 15);
   }
 
   // Axis labels
@@ -192,20 +352,31 @@ export function drawZProfilePlot(canvas, profile, unitCfg, hoverX = null) {
   ctx.fillText(`Stress [${unitCfg.stress.label}]`, 0, 0);
   ctx.restore();
 
-  // Hover crosshair
+  // Hover crosshair + curve dots + floating tooltip
   let hoverInfo = null;
   if (hoverX !== null && hoverX >= pad.l && hoverX <= pad.l + pw) {
-    const frac = (hoverX - pad.l) / pw;
+    const zTarget = ((hoverX - pad.l) / pw) * zMax;
+    const profMaxZ = profile[profile.length - 1].z * zScale;
+    const frac = Math.min(1, Math.max(0, zTarget / Math.max(1e-9, profMaxZ)));
     const idx = Math.min(profile.length - 1, Math.max(0, Math.round(frac * (profile.length - 1))));
     const pt = profile[idx];
     const cx = toX(pt.z * zScale);
+
     ctx.strokeStyle = theme.axis;
+    ctx.lineWidth = 1;
     ctx.setLineDash([3, 3]);
     ctx.beginPath();
     ctx.moveTo(cx, pad.t);
     ctx.lineTo(cx, pad.t + ph);
     ctx.stroke();
     ctx.setLineDash([]);
+
+    for (const s of series) {
+      const cy = toY(pt[s.key] * sScale);
+      if (cy >= pad.t && cy <= pad.t + ph) drawDot(ctx, cx, cy, s.color, theme.bg);
+    }
+
+    const sU = unitCfg.stress.label;
     hoverInfo = {
       z: pt.z * zScale,
       vm: pt.vm * sScale,
@@ -214,14 +385,30 @@ export function drawZProfilePlot(canvas, profile, unitCfg, hoverX = null) {
       sy: pt.sy * sScale,
       sz: pt.sz * sScale,
     };
+
+    drawTooltip(
+      ctx,
+      cx,
+      toY(pt.vm * sScale),
+      `Depth z = ${hoverInfo.z.toFixed(1)} ${unitCfg.microLength.label}`,
+      [
+        { color: '#c62828', text: `vM    ${hoverInfo.vm.toFixed(1)} ${sU}` },
+        { color: '#b86e18', text: `τ_max ${hoverInfo.tau.toFixed(1)} ${sU}` },
+        { color: '#123a63', text: `σ_z  ${hoverInfo.sz.toFixed(1)} ${sU}` },
+        { color: '#0c7a6b', text: `σ_x  ${hoverInfo.sx.toFixed(1)} ${sU}` },
+        { color: '#64748b', text: `σ_y  ${hoverInfo.sy.toFixed(1)} ${sU}` },
+      ],
+      { left: pad.l, right: pad.l + pw, top: pad.t, bottom: pad.t + ph },
+      theme
+    );
   }
   return hoverInfo;
 }
 
 /**
- * Draw 2D X-Z Subsurface Stress Contour Heatmap.
+ * 2. Draw 2D X-Z / Y-Z Subsurface Stress Contour Heatmap.
  */
-export function drawXZContourPlot(canvas, grid, unitCfg, hoverPos = null) {
+export function drawXZContourPlot(canvas, grid, unitCfg, hoverPos = null, opts = {}) {
   const { ctx, w, h } = setupCanvas(canvas);
   const theme = getThemeColors();
   ctx.fillStyle = theme.bg;
@@ -242,18 +429,21 @@ export function drawXZContourPlot(canvas, grid, unitCfg, hoverPos = null) {
   const lScale = unitCfg.microLength.fromSI;
   const sScale = unitCfg.stress.fromSI;
 
-  // Render heatmap onto offscreen pixel buffer at grid resolution and scale smoothly
+  const cMin = opts.lockedBounds ? opts.lockedBounds.minVal : grid.minVal;
+  const cMax = opts.lockedBounds ? opts.lockedBounds.maxVal : grid.maxVal;
+  canvas._lastBounds = { minVal: cMin, maxVal: cMax };
+
   const off = document.createElement('canvas');
   off.width = grid.nx;
   off.height = grid.nz;
   const octx = off.getContext('2d');
   const img = octx.createImageData(grid.nx, grid.nz);
-  const span = Math.max(1e-9, grid.maxVal - grid.minVal);
+  const span = Math.max(1e-9, cMax - cMin);
 
   for (let iz = 0; iz < grid.nz; iz++) {
     for (let ix = 0; ix < grid.nx; ix++) {
       const v = grid.values[iz * grid.nx + ix];
-      const idx = Math.max(0, Math.min(255, Math.round(((v - grid.minVal) / span) * 255)));
+      const idx = Math.max(0, Math.min(255, Math.round(((v - cMin) / span) * 255)));
       const p = (iz * grid.nx + ix) * 4;
       img.data[p] = COLORMAP[idx * 3];
       img.data[p + 1] = COLORMAP[idx * 3 + 1];
@@ -266,7 +456,6 @@ export function drawXZContourPlot(canvas, grid, unitCfg, hoverPos = null) {
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(off, pad.l, pad.t, pw, ph);
 
-  // Marching-squares iso-stress contour overlay (6 evenly spaced levels)
   const toX = (xVal) => pad.l + ((xVal - grid.xMin) / (grid.xMax - grid.xMin)) * pw;
   const toY = (zVal) => pad.t + ((zVal - grid.zMin) / (grid.zMax - grid.zMin)) * ph;
   const nLevels = 6;
@@ -274,7 +463,7 @@ export function drawXZContourPlot(canvas, grid, unitCfg, hoverPos = null) {
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.36)';
   ctx.lineWidth = 1;
   for (let lv = 1; lv <= nLevels; lv++) {
-    const iso = grid.minVal + (span * lv) / (nLevels + 1);
+    const iso = cMin + (span * lv) / (nLevels + 1);
     ctx.beginPath();
     for (let iz = 0; iz < grid.nz - 1; iz++) {
       const y0 = pad.t + (iz / (grid.nz - 1)) * ph;
@@ -306,12 +495,9 @@ export function drawXZContourPlot(canvas, grid, unitCfg, hoverPos = null) {
   }
   ctx.restore();
 
-  // Border
   ctx.strokeStyle = theme.axis;
   ctx.lineWidth = 1;
   ctx.strokeRect(pad.l, pad.t, pw, ph);
-
-  // Contact patch highlight bar on top surface z = 0
 
   ctx.strokeStyle = '#ffffff';
   ctx.lineWidth = 4;
@@ -320,7 +506,6 @@ export function drawXZContourPlot(canvas, grid, unitCfg, hoverPos = null) {
   ctx.lineTo(toX(grid.contactHalfWidth), pad.t);
   ctx.stroke();
 
-  // Peak marker crosshair
   const pxPeak = toX(grid.peakX);
   const pyPeak = toY(grid.peakZ);
   ctx.strokeStyle = '#ffffff';
@@ -333,7 +518,6 @@ export function drawXZContourPlot(canvas, grid, unitCfg, hoverPos = null) {
   ctx.lineTo(pxPeak, pyPeak + 8);
   ctx.stroke();
 
-  // Axes ticks
   ctx.fillStyle = theme.axis;
   ctx.font = '11px system-ui, sans-serif';
   for (let i = 0; i <= 6; i++) {
@@ -349,7 +533,6 @@ export function drawXZContourPlot(canvas, grid, unitCfg, hoverPos = null) {
     ctx.fillText((zv * lScale).toFixed(0), pad.l - 8, py + 4);
   }
 
-  // Colorbar
   const cbX = pad.l + pw + 14;
   const cbW = 14;
   for (let y = 0; y < ph; y++) {
@@ -361,11 +544,10 @@ export function drawXZContourPlot(canvas, grid, unitCfg, hoverPos = null) {
   ctx.strokeRect(cbX, pad.t, cbW, ph);
   ctx.fillStyle = theme.axis;
   ctx.textAlign = 'left';
-  ctx.fillText((grid.maxVal * sScale).toFixed(0), cbX + cbW + 6, pad.t + 8);
-  ctx.fillText((((grid.maxVal + grid.minVal) / 2) * sScale).toFixed(0), cbX + cbW + 6, pad.t + ph / 2 + 4);
-  ctx.fillText((grid.minVal * sScale).toFixed(0), cbX + cbW + 6, pad.t + ph);
+  ctx.fillText((cMax * sScale).toFixed(0), cbX + cbW + 6, pad.t + 8);
+  ctx.fillText((((cMax + cMin) / 2) * sScale).toFixed(0), cbX + cbW + 6, pad.t + ph / 2 + 4);
+  ctx.fillText((cMin * sScale).toFixed(0), cbX + cbW + 6, pad.t + ph);
 
-  // Labels
   const hAxis = grid.plane === 'yz' ? 'y' : 'x';
   ctx.fillStyle = theme.text;
   ctx.font = '12px system-ui, sans-serif';
@@ -381,7 +563,6 @@ export function drawXZContourPlot(canvas, grid, unitCfg, hoverPos = null) {
   ctx.textAlign = 'right';
   ctx.fillText(`[${unitCfg.stress.label}]`, w - 6, pad.t - 8);
 
-  // Interactive hover probe
   let probe = null;
   if (hoverPos && hoverPos.x >= pad.l && hoverPos.x <= pad.l + pw && hoverPos.y >= pad.t && hoverPos.y <= pad.t + ph) {
     const fx = (hoverPos.x - pad.l) / pw;
@@ -392,7 +573,7 @@ export function drawXZContourPlot(canvas, grid, unitCfg, hoverPos = null) {
     const xMm = grid.xMin + fx * (grid.xMax - grid.xMin);
     const zMm = grid.zMin + fz * (grid.zMax - grid.zMin);
 
-    ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
     ctx.setLineDash([3, 3]);
     ctx.beginPath();
     ctx.moveTo(hoverPos.x, pad.t);
@@ -403,14 +584,23 @@ export function drawXZContourPlot(canvas, grid, unitCfg, hoverPos = null) {
     ctx.setLineDash([]);
 
     probe = { x: xMm * lScale, z: zMm * lScale, value: val * sScale };
+    drawTooltip(
+      ctx,
+      hoverPos.x,
+      hoverPos.y,
+      `(${hAxis}=${probe.x.toFixed(1)}, z=${probe.z.toFixed(1)}) ${unitCfg.microLength.label}`,
+      [{ color: '#c62828', text: `${grid.field}: ${probe.value.toFixed(1)} ${unitCfg.stress.label}` }],
+      { left: pad.l, right: pad.l + pw, top: pad.t, bottom: pad.t + ph },
+      theme
+    );
   }
   return probe;
 }
 
 /**
- * Draw Force-Displacement F(delta) curve.
+ * 3. Draw Force-Displacement F(delta) curve (with safe load limit & interactive hover).
  */
-export function drawForceDisplacementPlot(canvas, pts, currentResult, unitCfg) {
+export function drawForceDisplacementPlot(canvas, pts, currentResult, unitCfg, hoverX = null, opts = {}) {
   const { ctx, w, h } = setupCanvas(canvas);
   const theme = getThemeColors();
   ctx.fillStyle = theme.bg;
@@ -421,7 +611,7 @@ export function drawForceDisplacementPlot(canvas, pts, currentResult, unitCfg) {
     ctx.font = '13px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('Enter a positive load F > 0 to plot Force vs Displacement.', w / 2, h / 2);
-    return;
+    return null;
   }
 
   const pad = { l: 64, r: 24, t: 28, b: 44 };
@@ -431,13 +621,29 @@ export function drawForceDisplacementPlot(canvas, pts, currentResult, unitCfg) {
   const dScale = unitCfg.microLength.fromSI;
   const fScale = unitCfg.force.fromSI;
 
-  const maxD = Math.max(1e-9, pts[pts.length - 1].delta * dScale);
-  const maxF = Math.max(1e-9, pts[pts.length - 1].F * fScale);
+  let maxD = Math.max(1e-9, pts[pts.length - 1].delta * dScale);
+  let maxF = Math.max(1e-9, pts[pts.length - 1].F * fScale);
+
+  const yieldFScaled = opts.yieldForce_N > 0 ? opts.yieldForce_N * fScale : null;
+  if (yieldFScaled !== null && yieldFScaled <= maxF * 2.4) {
+    maxF = Math.max(maxF, yieldFScaled * 1.1);
+  }
+  if (opts.pinnedFD && opts.pinnedFD.length) {
+    const pLast = opts.pinnedFD[opts.pinnedFD.length - 1];
+    maxD = Math.max(maxD, pLast.delta * dScale);
+    maxF = Math.max(maxF, pLast.F * fScale);
+  }
+  if (opts.lockedBounds) {
+    maxD = opts.lockedBounds.maxD;
+    maxF = opts.lockedBounds.maxF;
+  }
+  canvas._lastBounds = { maxD, maxF };
 
   const toX = (d) => pad.l + (d / maxD) * pw;
   const toY = (f) => pad.t + ph - (f / maxF) * ph;
 
   ctx.strokeStyle = theme.grid;
+  ctx.lineWidth = 1;
   ctx.font = '11px system-ui, sans-serif';
   ctx.fillStyle = theme.axis;
 
@@ -459,6 +665,46 @@ export function drawForceDisplacementPlot(canvas, pts, currentResult, unitCfg) {
     ctx.stroke();
     ctx.textAlign = 'right';
     ctx.fillText(yv.toFixed(0), pad.l - 8, py + 4);
+  }
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(pad.l, pad.t, pw, ph);
+  ctx.clip();
+
+  // Safe load limit line F_max (SF = 1.0)
+  if (yieldFScaled !== null && yieldFScaled <= maxF) {
+    const yLim = toY(yieldFScaled);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(198, 40, 40, 0.65)';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(pad.l, yLim);
+    ctx.lineTo(pad.l + pw, yLim);
+    ctx.stroke();
+    ctx.fillStyle = '#c62828';
+    ctx.font = '600 10.5px system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(`F_max (SF=1) = ${yieldFScaled.toFixed(1)} ${unitCfg.force.label}`, pad.l + pw - 8, yLim - 5);
+    ctx.restore();
+  }
+
+  // Pinned Design A ghost F(delta)
+  if (opts.pinnedFD && opts.pinnedFD.length) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(18, 58, 99, 0.35)';
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    opts.pinnedFD.forEach((pt, idx) => {
+      const px = toX(pt.delta * dScale);
+      const py = toY(pt.F * fScale);
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Shaded area = elastic energy U
@@ -489,10 +735,8 @@ export function drawForceDisplacementPlot(canvas, pts, currentResult, unitCfg) {
   // Operating point
   const opX = toX(currentResult.delta * dScale);
   const opY = toY(currentResult.inputs.F * fScale);
-  ctx.fillStyle = '#b86e18';
-  ctx.beginPath();
-  ctx.arc(opX, opY, 5.5, 0, 2 * Math.PI);
-  ctx.fill();
+  drawDot(ctx, opX, opY, '#b86e18', theme.bg);
+  ctx.restore();
 
   ctx.fillStyle = theme.text;
   ctx.font = '12px system-ui, sans-serif';
@@ -503,12 +747,65 @@ export function drawForceDisplacementPlot(canvas, pts, currentResult, unitCfg) {
   ctx.rotate(-Math.PI / 2);
   ctx.fillText(`Normal Load F [${unitCfg.force.label}]`, 0, 0);
   ctx.restore();
+
+  if (hoverX !== null && hoverX >= pad.l && hoverX <= pad.l + pw) {
+    const targetD = ((hoverX - pad.l) / pw) * maxD;
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const dist = Math.abs(pts[i].delta * dScale - targetD);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    const pt = pts[bestIdx];
+    const cx = toX(pt.delta * dScale);
+    const cy = toY(pt.F * fScale);
+    // Estimate local tangent stiffness Cz = dF / d(delta)
+    const i0 = Math.max(0, bestIdx - 1);
+    const i1 = Math.min(pts.length - 1, bestIdx + 1);
+    const dd = pts[i1].delta - pts[i0].delta;
+    const czSI = dd > 1e-12 ? (pts[i1].F - pts[i0].F) / dd : 0;
+
+    ctx.strokeStyle = theme.axis;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(cx, pad.t);
+    ctx.lineTo(cx, pad.t + ph);
+    ctx.moveTo(pad.l, cy);
+    ctx.lineTo(pad.l + pw, cy);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    drawDot(ctx, cx, cy, '#123a63', theme.bg);
+
+    const info = {
+      delta: pt.delta * dScale,
+      F: pt.F * fScale,
+      Cz: czSI * unitCfg.stiffness.fromSI,
+    };
+    drawTooltip(
+      ctx,
+      cx,
+      cy,
+      `Approach δ = ${info.delta.toFixed(3)} ${unitCfg.microLength.label}`,
+      [
+        { color: '#123a63', text: `Load F = ${info.F.toFixed(1)} ${unitCfg.force.label}` },
+        { color: '#0c7a6b', text: `Stiff. Cz = ${info.Cz.toFixed(0)} ${unitCfg.stiffness.label}` },
+      ],
+      { left: pad.l, right: pad.l + pw, top: pad.t, bottom: pad.t + ph },
+      theme
+    );
+    return info;
+  }
+  return null;
 }
 
 /**
- * Draw 1D Surface Stress Profile along X or Y axis at z = 0 (with hover crosshair).
+ * 4. Draw 1D Surface Stress Profile along X or Y axis at z = 0.
  */
-export function drawSurfaceStressPlot(canvas, data, unitCfg, hoverX = null) {
+export function drawSurfaceStressPlot(canvas, data, unitCfg, hoverX = null, opts = {}) {
   const { ctx, w, h } = setupCanvas(canvas);
   const theme = getThemeColors();
   ctx.fillStyle = theme.bg;
@@ -529,8 +826,8 @@ export function drawSurfaceStressPlot(canvas, data, unitCfg, hoverX = null) {
   const lScale = unitCfg.microLength.fromSI;
   const sScale = unitCfg.stress.fromSI;
   const pts = data.points;
-  const xMin = pts[0].s * lScale;
-  const xMax = pts[pts.length - 1].s * lScale;
+  let xMin = pts[0].s * lScale;
+  let xMax = pts[pts.length - 1].s * lScale;
 
   let yMin = 0;
   let yMax = 0;
@@ -541,19 +838,35 @@ export function drawSurfaceStressPlot(canvas, data, unitCfg, hoverX = null) {
       if (v > yMax) yMax = v;
     }
   }
+  const yieldScaled = opts.yieldLimit > 0 ? opts.yieldLimit * sScale : null;
+  if (yieldScaled !== null && (opts.isBrittle || yieldScaled <= Math.max(Math.abs(yMin), yMax) * 1.4)) {
+    yMax = Math.max(yMax, yieldScaled * 1.08);
+  }
   const yPad = Math.max(1e-6, (yMax - yMin) * 0.08);
   yMin -= yPad;
   yMax += yPad;
+
+  if (opts.lockedBounds) {
+    xMin = opts.lockedBounds.xMin;
+    xMax = opts.lockedBounds.xMax;
+    yMin = opts.lockedBounds.yMin;
+    yMax = opts.lockedBounds.yMax;
+  }
+  canvas._lastBounds = { xMin, xMax, yMin, yMax };
 
   const toX = (xv) => pad.l + ((xv - xMin) / (xMax - xMin)) * pw;
   const toY = (yv) => pad.t + ph - ((yv - yMin) / (yMax - yMin)) * ph;
 
   // Shaded contact zone [-halfWidth, +halfWidth]
   const hw = data.halfWidth * lScale;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(pad.l, pad.t, pw, ph);
+  ctx.clip();
   ctx.fillStyle = 'rgba(18, 58, 99, 0.06)';
   ctx.fillRect(toX(-hw), pad.t, toX(hw) - toX(-hw), ph);
+  ctx.restore();
 
-  // Grid & ticks
   ctx.strokeStyle = theme.grid;
   ctx.lineWidth = 1;
   ctx.font = '11px system-ui, sans-serif';
@@ -580,14 +893,35 @@ export function drawSurfaceStressPlot(canvas, data, unitCfg, hoverX = null) {
     ctx.fillText(yv.toFixed(0), pad.l - 8, py + 4);
   }
 
-  // Zero axis
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(pad.l, pad.t, pw, ph);
+  ctx.clip();
+
   if (yMin < 0 && yMax > 0) {
     ctx.strokeStyle = theme.axis;
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
     ctx.moveTo(pad.l, toY(0));
     ctx.lineTo(pad.l + pw, toY(0));
     ctx.stroke();
+  }
+
+  if (yieldScaled !== null && yieldScaled >= yMin && yieldScaled <= yMax) {
+    const yLim = toY(yieldScaled);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(198, 40, 40, 0.65)';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(pad.l, yLim);
+    ctx.lineTo(pad.l + pw, yLim);
+    ctx.stroke();
+    ctx.fillStyle = '#c62828';
+    ctx.font = '600 10.5px system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${opts.isBrittle ? 'Tensile limit σ_t' : 'Yield σ_Y'} = ${yieldScaled.toFixed(0)} ${unitCfg.stress.label}`, pad.l + pw - 8, yLim - 5);
+    ctx.restore();
   }
 
   const series = [
@@ -612,6 +946,7 @@ export function drawSurfaceStressPlot(canvas, data, unitCfg, hoverX = null) {
     ctx.stroke();
     ctx.restore();
   }
+  ctx.restore();
 
   let lx = pad.l;
   ctx.font = '11px system-ui, sans-serif';
@@ -635,8 +970,13 @@ export function drawSurfaceStressPlot(canvas, data, unitCfg, hoverX = null) {
   ctx.restore();
 
   if (hoverX !== null && hoverX >= pad.l && hoverX <= pad.l + pw) {
-    const frac = (hoverX - pad.l) / pw;
-    const idx = Math.min(pts.length - 1, Math.max(0, Math.round(frac * (pts.length - 1))));
+    const sTarget = xMin + ((hoverX - pad.l) / pw) * (xMax - xMin);
+    let idx = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const d = Math.abs(pts[i].s * lScale - sTarget);
+      if (d < bestD) { bestD = d; idx = i; }
+    }
     const pt = pts[idx];
     const cx = toX(pt.s * lScale);
     ctx.strokeStyle = theme.axis;
@@ -646,21 +986,43 @@ export function drawSurfaceStressPlot(canvas, data, unitCfg, hoverX = null) {
     ctx.lineTo(cx, pad.t + ph);
     ctx.stroke();
     ctx.setLineDash([]);
-    return {
+
+    for (const s of series) {
+      const cy = toY(pt[s.key] * sScale);
+      if (cy >= pad.t && cy <= pad.t + ph) drawDot(ctx, cx, cy, s.color, theme.bg);
+    }
+
+    const sU = unitCfg.stress.label;
+    const info = {
       s: pt.s * lScale,
       sx: pt.sx * sScale,
       sy: pt.sy * sScale,
       sz: pt.sz * sScale,
       vm: pt.vm * sScale,
     };
+    drawTooltip(
+      ctx,
+      cx,
+      toY(pt.sx * sScale),
+      `${data.axis} = ${info.s.toFixed(1)} ${unitCfg.microLength.label}`,
+      [
+        { color: '#0c7a6b', text: `σ_x  ${info.sx.toFixed(1)} ${sU}` },
+        { color: '#64748b', text: `σ_y  ${info.sy.toFixed(1)} ${sU}` },
+        { color: '#123a63', text: `σ_z  ${info.sz.toFixed(1)} ${sU}` },
+        { color: '#c62828', text: `vM   ${info.vm.toFixed(1)} ${sU}` },
+      ],
+      { left: pad.l, right: pad.l + pw, top: pad.t, bottom: pad.t + ph },
+      theme
+    );
+    return info;
   }
   return null;
 }
 
 /**
- * Draw 1D Surface Vertical Displacement Profile dZ(s) along X or Y axis (z = 0).
+ * 5. Draw 1D Surface Vertical Displacement Profile dZ(s) along X or Y axis (z = 0).
  */
-export function drawSurfaceDisplacementPlot(canvas, data, unitCfg, hoverX = null) {
+export function drawSurfaceDisplacementPlot(canvas, data, unitCfg, hoverX = null, opts = {}) {
   const { ctx, w, h } = setupCanvas(canvas);
   const theme = getThemeColors();
   ctx.fillStyle = theme.bg;
@@ -680,8 +1042,8 @@ export function drawSurfaceDisplacementPlot(canvas, data, unitCfg, hoverX = null
 
   const lScale = unitCfg.microLength.fromSI;
   const pts = data.points;
-  const xMin = pts[0].s * lScale;
-  const xMax = pts[pts.length - 1].s * lScale;
+  let xMin = pts[0].s * lScale;
+  let xMax = pts[pts.length - 1].s * lScale;
 
   let yMax = 0;
   for (const pt of pts) {
@@ -690,13 +1052,24 @@ export function drawSurfaceDisplacementPlot(canvas, data, unitCfg, hoverX = null
   }
   yMax = Math.max(1e-6, yMax * 1.1);
 
+  if (opts.lockedBounds) {
+    xMin = opts.lockedBounds.xMin;
+    xMax = opts.lockedBounds.xMax;
+    yMax = opts.lockedBounds.yMax;
+  }
+  canvas._lastBounds = { xMin, xMax, yMax };
+
   const toX = (xv) => pad.l + ((xv - xMin) / (xMax - xMin)) * pw;
   const toY = (yv) => pad.t + ph - (yv / yMax) * ph;
 
-  // Shaded contact zone
   const hw = data.halfWidth * lScale;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(pad.l, pad.t, pw, ph);
+  ctx.clip();
   ctx.fillStyle = 'rgba(12, 122, 107, 0.08)';
   ctx.fillRect(toX(-hw), pad.t, toX(hw) - toX(-hw), ph);
+  ctx.restore();
 
   ctx.strokeStyle = theme.grid;
   ctx.lineWidth = 1;
@@ -730,6 +1103,10 @@ export function drawSurfaceDisplacementPlot(canvas, data, unitCfg, hoverX = null
     { key: 'dz2', label: 'Body 2 dZ₂', color: '#b86e18', width: 2.0, dash: [5, 4] },
   ];
 
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(pad.l, pad.t, pw, ph);
+  ctx.clip();
   for (const s of series) {
     ctx.save();
     ctx.strokeStyle = s.color;
@@ -745,6 +1122,7 @@ export function drawSurfaceDisplacementPlot(canvas, data, unitCfg, hoverX = null
     ctx.stroke();
     ctx.restore();
   }
+  ctx.restore();
 
   let lx = pad.l;
   ctx.font = '11px system-ui, sans-serif';
@@ -768,8 +1146,13 @@ export function drawSurfaceDisplacementPlot(canvas, data, unitCfg, hoverX = null
   ctx.restore();
 
   if (hoverX !== null && hoverX >= pad.l && hoverX <= pad.l + pw) {
-    const frac = (hoverX - pad.l) / pw;
-    const idx = Math.min(pts.length - 1, Math.max(0, Math.round(frac * (pts.length - 1))));
+    const sTarget = xMin + ((hoverX - pad.l) / pw) * (xMax - xMin);
+    let idx = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const d = Math.abs(pts[i].s * lScale - sTarget);
+      if (d < bestD) { bestD = d; idx = i; }
+    }
     const pt = pts[idx];
     const cx = toX(pt.s * lScale);
     ctx.strokeStyle = theme.axis;
@@ -779,20 +1162,41 @@ export function drawSurfaceDisplacementPlot(canvas, data, unitCfg, hoverX = null
     ctx.lineTo(cx, pad.t + ph);
     ctx.stroke();
     ctx.setLineDash([]);
-    return {
+
+    for (const s of series) {
+      const cy = toY(pt[s.key] * lScale);
+      if (cy >= pad.t && cy <= pad.t + ph) drawDot(ctx, cx, cy, s.color, theme.bg);
+    }
+
+    const uL = unitCfg.microLength.label;
+    const info = {
       s: pt.s * lScale,
       dzTotal: pt.dzTotal * lScale,
       dz1: pt.dz1 * lScale,
       dz2: pt.dz2 * lScale,
     };
+    drawTooltip(
+      ctx,
+      cx,
+      toY(pt.dzTotal * lScale),
+      `${data.axis} = ${info.s.toFixed(1)} ${uL}`,
+      [
+        { color: '#123a63', text: `Total dZ ${info.dzTotal.toFixed(3)} ${uL}` },
+        { color: '#0c7a6b', text: `Body 1   ${info.dz1.toFixed(3)} ${uL}` },
+        { color: '#b86e18', text: `Body 2   ${info.dz2.toFixed(3)} ${uL}` },
+      ],
+      { left: pad.l, right: pad.l + pw, top: pad.t, bottom: pad.t + ph },
+      theme
+    );
+    return info;
   }
   return null;
 }
 
 /**
- * Draw 6th Plot Mode: Parametric Design Sweep (p0 & Safety Factor vs Radius R1 or Load F).
+ * 6. Draw Parametric Design Sweep (p0 & Safety Factor vs Radius R1 or Load F).
  */
-export function drawParametricSweepPlot(canvas, sweep, currentResult, unitCfg, hoverX = null) {
+export function drawParametricSweepPlot(canvas, sweep, currentResult, unitCfg, hoverX = null, opts = {}) {
   const { ctx, w, h } = setupCanvas(canvas);
   const theme = getThemeColors();
   ctx.fillStyle = theme.bg;
@@ -816,16 +1220,23 @@ export function drawParametricSweepPlot(canvas, sweep, currentResult, unitCfg, h
   const sScale = unitCfg.stress.fromSI;
 
   const pts = sweep.points;
-  const xMin = pts[0].x * xScale;
-  const xMax = pts[pts.length - 1].x * xScale;
-  const maxP0 = Math.max(1e-6, ...pts.map((p) => p.p0 * sScale)) * 1.1;
-  const maxSF = Math.max(2.0, Math.min(10.0, Math.max(...pts.map((p) => p.sf)) * 1.1));
+  let xMin = pts[0].x * xScale;
+  let xMax = pts[pts.length - 1].x * xScale;
+  let maxP0 = Math.max(1e-6, ...pts.map((p) => p.p0 * sScale)) * 1.1;
+  let maxSF = Math.max(2.0, Math.min(10.0, Math.max(...pts.map((p) => p.sf)) * 1.1));
+
+  if (opts.lockedBounds) {
+    xMin = opts.lockedBounds.xMin;
+    xMax = opts.lockedBounds.xMax;
+    maxP0 = opts.lockedBounds.maxP0;
+    maxSF = opts.lockedBounds.maxSF;
+  }
+  canvas._lastBounds = { xMin, xMax, maxP0, maxSF };
 
   const toX = (xv) => pad.l + ((xv - xMin) / (xMax - xMin)) * pw;
   const toYp = (pv) => pad.t + ph - (pv / maxP0) * ph;
   const toYsf = (sf) => pad.t + ph - (Math.min(sf, maxSF) / maxSF) * ph;
 
-  // Grid & axes
   ctx.strokeStyle = theme.grid;
   ctx.lineWidth = 1;
   ctx.font = '11px system-ui, sans-serif';
@@ -857,7 +1268,11 @@ export function drawParametricSweepPlot(canvas, sweep, currentResult, unitCfg, h
     ctx.fillStyle = theme.axis;
   }
 
-  // SF = 1.0 yield/fracture reference line
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(pad.l, pad.t, pw, ph);
+  ctx.clip();
+
   if (maxSF >= 1.0) {
     const y1 = toYsf(1.0);
     ctx.save();
@@ -873,7 +1288,6 @@ export function drawParametricSweepPlot(canvas, sweep, currentResult, unitCfg, h
     ctx.restore();
   }
 
-  // p0 curve
   ctx.strokeStyle = '#123a63';
   ctx.lineWidth = 2.4;
   ctx.beginPath();
@@ -885,7 +1299,6 @@ export function drawParametricSweepPlot(canvas, sweep, currentResult, unitCfg, h
   });
   ctx.stroke();
 
-  // SF curve
   ctx.strokeStyle = '#0c7a6b';
   ctx.lineWidth = 2.4;
   ctx.beginPath();
@@ -897,7 +1310,6 @@ export function drawParametricSweepPlot(canvas, sweep, currentResult, unitCfg, h
   });
   ctx.stroke();
 
-  // Operating point vertical marker
   const opX = toX(sweep.nominal * xScale);
   ctx.save();
   ctx.strokeStyle = '#b86e18';
@@ -907,13 +1319,10 @@ export function drawParametricSweepPlot(canvas, sweep, currentResult, unitCfg, h
   ctx.moveTo(opX, pad.t);
   ctx.lineTo(opX, pad.t + ph);
   ctx.stroke();
-  ctx.fillStyle = '#b86e18';
-  ctx.beginPath();
-  ctx.arc(opX, toYp(currentResult.p0 * sScale), 4.5, 0, 2 * Math.PI);
-  ctx.fill();
+  drawDot(ctx, opX, toYp(currentResult.p0 * sScale), '#b86e18', theme.bg);
+  ctx.restore();
   ctx.restore();
 
-  // Legend
   ctx.font = '11px system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#123a63';
@@ -943,8 +1352,13 @@ export function drawParametricSweepPlot(canvas, sweep, currentResult, unitCfg, h
   ctx.restore();
 
   if (hoverX !== null && hoverX >= pad.l && hoverX <= pad.l + pw) {
-    const frac = (hoverX - pad.l) / pw;
-    const idx = Math.min(pts.length - 1, Math.max(0, Math.round(frac * (pts.length - 1))));
+    const xTarget = xMin + ((hoverX - pad.l) / pw) * (xMax - xMin);
+    let idx = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const d = Math.abs(pts[i].x * xScale - xTarget);
+      if (d < bestD) { bestD = d; idx = i; }
+    }
     const pt = pts[idx];
     const cx = toX(pt.x * xScale);
     ctx.strokeStyle = theme.axis;
@@ -954,7 +1368,13 @@ export function drawParametricSweepPlot(canvas, sweep, currentResult, unitCfg, h
     ctx.lineTo(cx, pad.t + ph);
     ctx.stroke();
     ctx.setLineDash([]);
-    return {
+
+    const yp = toYp(pt.p0 * sScale);
+    const ysf = toYsf(pt.sf);
+    if (yp >= pad.t && yp <= pad.t + ph) drawDot(ctx, cx, yp, '#123a63', theme.bg);
+    if (ysf >= pad.t && ysf <= pad.t + ph) drawDot(ctx, cx, ysf, '#0c7a6b', theme.bg);
+
+    const info = {
       param: isR ? 'R₁' : 'F',
       xUnit,
       x: pt.x * xScale,
@@ -962,6 +1382,20 @@ export function drawParametricSweepPlot(canvas, sweep, currentResult, unitCfg, h
       sf: pt.sf,
       Cz: pt.Cz * unitCfg.stiffness.fromSI,
     };
+    drawTooltip(
+      ctx,
+      cx,
+      yp,
+      `${info.param} = ${info.x.toFixed(isR ? 2 : 1)} ${xUnit}`,
+      [
+        { color: '#123a63', text: `p₀ = ${info.p0.toFixed(1)} ${unitCfg.stress.label}` },
+        { color: '#0c7a6b', text: `SF = ${info.sf.toFixed(2)}` },
+        { color: '#64748b', text: `Cz = ${info.Cz.toFixed(0)} ${unitCfg.stiffness.label}` },
+      ],
+      { left: pad.l, right: pad.l + pw, top: pad.t, bottom: pad.t + ph },
+      theme
+    );
+    return info;
   }
   return null;
 }

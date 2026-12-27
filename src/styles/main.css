@@ -879,6 +879,15 @@ details.adv-panel[open] summary {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+  width: 100%;
+}
+
+.lock-axes-lbl {
+  margin-left: auto;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-subtle);
 }
 
 .plot-controls select {

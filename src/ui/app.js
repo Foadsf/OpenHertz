@@ -50,6 +50,8 @@ const state = {
   contourRes: 'std',
   loadMode: 'force',
   sweepParam: 'R1',
+  plotLockAxes: false,
+  lockedBounds: null,
   matFlagFilter: 'all',
   editingMatId: null,
   pinnedSnapshot: null,
@@ -724,11 +726,27 @@ function renderResults(res, elapsedMs) {
   $('resultsBody').innerHTML = html;
 }
 
+function getPlotOpts() {
+  const res = state.lastResult;
+  const isB1 = state.plotBody === 1;
+  const yieldLimit = res ? (isB1 ? res.inputs.sy1 : res.inputs.sy2) : null;
+  const isBrittle = res ? (isB1 ? res.inputs.isBrittle1 : res.inputs.isBrittle2) : false;
+  return {
+    yieldLimit,
+    isBrittle,
+    yieldForce_N: res?.plasticity?.yieldForce_N || null,
+    lockedBounds: state.plotLockAxes ? state.lockedBounds : null,
+    pinnedProfile: state.pinnedSnapshot?.profile || null,
+    pinnedFD: state.pinnedSnapshot?.fd || null,
+  };
+}
+
 function renderActivePlot() {
   const res = state.lastResult;
   const canvas = $('plotCanvas');
   const u = UNITS[state.unitSystem];
   const probeEl = $('plotProbe');
+  const opts = getPlotOpts();
 
   $('contourFieldSelect').classList.toggle('hidden', state.activePlot !== 'contour');
   $('contourPlaneSelect').classList.toggle('hidden', state.activePlot !== 'contour' || res?.mode === 'line');
@@ -744,8 +762,8 @@ function renderActivePlot() {
 
   if (state.activePlot === 'zprofile') {
     state.lastProfile = computeZProfile(res, state.plotBody, 120);
-    drawZProfilePlot(canvas, state.lastProfile, u);
-    probeEl.textContent = 'Hover across the plot to inspect exact stress components at any depth z.';
+    drawZProfilePlot(canvas, state.lastProfile, u, null, opts);
+    probeEl.textContent = 'Hover across the plot to inspect exact stress components at any depth z. Toggle Lock Axes to freeze scale.';
   } else if (state.activePlot === 'contour') {
     const resMap = { low: [48, 32], std: [72, 48], high: [120, 80] };
     const [nx, nz] = resMap[state.contourRes] || [72, 48];
@@ -758,7 +776,7 @@ function renderActivePlot() {
       nz,
     });
     const dt = performance.now() - t0;
-    drawXZContourPlot(canvas, state.lastContour, u);
+    drawXZContourPlot(canvas, state.lastContour, u, null, opts);
     if (state.lastContour) {
       const lS = u.microLength.fromSI;
       const sS = u.stress.fromSI;
@@ -767,21 +785,21 @@ function renderActivePlot() {
     }
   } else if (state.activePlot === 'surfstress') {
     state.lastSurfStress = computeSurfaceStressProfile(res, { bodyIndex: state.plotBody, axis: state.plotAxis, numPoints: 140 });
-    drawSurfaceStressPlot(canvas, state.lastSurfStress, u);
+    drawSurfaceStressPlot(canvas, state.lastSurfStress, u, null, opts);
     probeEl.textContent = `Surface stress profile along ${state.plotAxis.toUpperCase()}-axis at z = 0. Hover to inspect rim tensile peaks.`;
   } else if (state.activePlot === 'surfdisp') {
     state.lastSurfDisp = computeSurfaceDisplacement(res, { axis: state.plotAxis, numPoints: 140 });
-    drawSurfaceDisplacementPlot(canvas, state.lastSurfDisp, u);
+    drawSurfaceDisplacementPlot(canvas, state.lastSurfDisp, u, null, opts);
     probeEl.textContent = `Surface deflection dZ along ${state.plotAxis.toUpperCase()}-axis (center δ = ${fmt(res.delta * u.microLength.fromSI, 3)} ${u.microLength.label}).`;
   } else if (state.activePlot === 'fd') {
     const fdState = { ...readInputStateInSI(), loadMode: 'force', force: res.inputs.F };
     state.lastFD = computeForceDisplacement(fdState, 40);
-    drawForceDisplacementPlot(canvas, state.lastFD, res, u);
-    probeEl.textContent = `F = ${fmt(res.inputs.F * u.force.fromSI, 1)} ${u.force.label}, δ = ${fmt(res.delta * u.microLength.fromSI, 3)} ${u.microLength.label}, U = ${fmt(res.energy_mJ * u.energy.fromSI, 3)} ${u.energy.label}`;
+    drawForceDisplacementPlot(canvas, state.lastFD, res, u, null, opts);
+    probeEl.textContent = `F = ${fmt(res.inputs.F * u.force.fromSI, 1)} ${u.force.label}, δ = ${fmt(res.delta * u.microLength.fromSI, 3)} ${u.microLength.label}, U = ${fmt(res.energy_mJ * u.energy.fromSI, 3)} ${u.energy.label} · Hover to inspect F(δ) & stiffness.`;
   } else if (state.activePlot === 'sweep') {
     const swState = { ...readInputStateInSI(), loadMode: 'force', force: res.inputs.F };
     state.lastSweep = computeParametricSweep(swState, state.sweepParam, 36);
-    drawParametricSweepPlot(canvas, state.lastSweep, res, u);
+    drawParametricSweepPlot(canvas, state.lastSweep, res, u, null, opts);
     probeEl.textContent = 'Hover across the sweep to inspect Peak Pressure p₀, Safety Factor, and Stiffness Cz trade-offs.';
   }
 }
@@ -888,7 +906,7 @@ function initEventListeners() {
     if ([
       'contactType', 'mat1Select', 'mat2Select', 'sameMaterial', 'E1', 'nu1', 'yield1', 'E2', 'nu2', 'yield2',
       'matSearch', 'matCatFilter', 'newMatName', 'newMatGrade', 'newMatE', 'newMatNu', 'newMatSy', 'inputImportMats',
-      'plotBodySelect', 'plotAxisSelect', 'contourPlaneSelect', 'contourFieldSelect', 'contourResSelect', 'sweepParamSelect',
+      'plotBodySelect', 'plotAxisSelect', 'contourPlaneSelect', 'contourFieldSelect', 'contourResSelect', 'sweepParamSelect', 'plotLockAxes',
       'lubricationRegime',
     ].includes(el.id)) return;
     el.addEventListener('input', recalculate);
@@ -987,6 +1005,9 @@ function initEventListeners() {
   // Topbar toggles
   $('btnUnitSI').addEventListener('click', () => {
     if (state.unitSystem === 'si') return;
+    state.plotLockAxes = false;
+    state.lockedBounds = null;
+    $('plotLockAxes').checked = false;
     convertInputsBetweenUnits('imperial', 'si');
     state.unitSystem = 'si';
     $('btnUnitSI').classList.add('active');
@@ -997,6 +1018,9 @@ function initEventListeners() {
   });
   $('btnUnitImp').addEventListener('click', () => {
     if (state.unitSystem === 'imperial') return;
+    state.plotLockAxes = false;
+    state.lockedBounds = null;
+    $('plotLockAxes').checked = false;
     convertInputsBetweenUnits('si', 'imperial');
     state.unitSystem = 'imperial';
     $('btnUnitImp').classList.add('active');
@@ -1021,17 +1045,38 @@ function initEventListeners() {
   $('plotModePills').querySelectorAll('[data-plot]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.activePlot = btn.dataset.plot;
+      state.plotLockAxes = false;
+      state.lockedBounds = null;
+      $('plotLockAxes').checked = false;
       $('plotModePills').querySelectorAll('[data-plot]').forEach((b) => b.classList.toggle('active', b === btn));
       renderActivePlot();
     });
   });
 
+  $('plotLockAxes').addEventListener('change', (e) => {
+    state.plotLockAxes = e.target.checked;
+    state.lockedBounds = state.plotLockAxes ? ($('plotCanvas')._lastBounds || null) : null;
+    renderActivePlot();
+  });
+
   $('plotBodySelect').addEventListener('change', (e) => { state.plotBody = Number(e.target.value); renderActivePlot(); });
   $('plotAxisSelect').addEventListener('change', (e) => { state.plotAxis = e.target.value; renderActivePlot(); });
   $('contourPlaneSelect').addEventListener('change', (e) => { state.contourPlane = e.target.value; renderActivePlot(); });
-  $('contourFieldSelect').addEventListener('change', (e) => { state.contourField = e.target.value; renderActivePlot(); });
+  $('contourFieldSelect').addEventListener('change', (e) => {
+    state.contourField = e.target.value;
+    state.plotLockAxes = false;
+    state.lockedBounds = null;
+    $('plotLockAxes').checked = false;
+    renderActivePlot();
+  });
   $('contourResSelect').addEventListener('change', (e) => { state.contourRes = e.target.value; renderActivePlot(); });
-  $('sweepParamSelect').addEventListener('change', (e) => { state.sweepParam = e.target.value; renderActivePlot(); });
+  $('sweepParamSelect').addEventListener('change', (e) => {
+    state.sweepParam = e.target.value;
+    state.plotLockAxes = false;
+    state.lockedBounds = null;
+    $('plotLockAxes').checked = false;
+    renderActivePlot();
+  });
 
   $('btnExportPlotCSV').addEventListener('click', () => {
     if (state.activePlot === 'zprofile' && state.lastProfile) {
@@ -1077,24 +1122,32 @@ function initEventListeners() {
     const y = ev.clientY - rect.top;
     const u = UNITS[state.unitSystem];
     const probeEl = $('plotProbe');
+    const opts = getPlotOpts();
 
     if (state.activePlot === 'zprofile' && state.lastProfile) {
-      const info = drawZProfilePlot(canvas, state.lastProfile, u, x);
+      const info = drawZProfilePlot(canvas, state.lastProfile, u, x, opts);
       if (info) probeEl.textContent = `z=${info.z.toFixed(1)} ${u.microLength.label} | vM=${info.vm.toFixed(1)}, τ_max=${info.tau.toFixed(1)}, σ_z=${info.sz.toFixed(1)}, σ_x=${info.sx.toFixed(1)} ${u.stress.label}`;
     } else if (state.activePlot === 'contour' && state.lastContour) {
-      const info = drawXZContourPlot(canvas, state.lastContour, u, { x, y });
+      const info = drawXZContourPlot(canvas, state.lastContour, u, { x, y }, opts);
       const hAx = state.lastContour.plane === 'yz' ? 'y' : 'x';
       if (info) probeEl.textContent = `(${hAx}=${info.x.toFixed(1)}, z=${info.z.toFixed(1)}) ${u.microLength.label} -> ${state.contourField} = ${info.value.toFixed(2)} ${u.stress.label}`;
     } else if (state.activePlot === 'surfstress' && state.lastSurfStress) {
-      const info = drawSurfaceStressPlot(canvas, state.lastSurfStress, u, x);
+      const info = drawSurfaceStressPlot(canvas, state.lastSurfStress, u, x, opts);
       if (info) probeEl.textContent = `${state.plotAxis}=${info.s.toFixed(1)} ${u.microLength.label} | σ_x=${info.sx.toFixed(1)}, σ_y=${info.sy.toFixed(1)}, σ_z=${info.sz.toFixed(1)}, vM=${info.vm.toFixed(1)} ${u.stress.label}`;
     } else if (state.activePlot === 'surfdisp' && state.lastSurfDisp) {
-      const info = drawSurfaceDisplacementPlot(canvas, state.lastSurfDisp, u, x);
+      const info = drawSurfaceDisplacementPlot(canvas, state.lastSurfDisp, u, x, opts);
       if (info) probeEl.textContent = `${state.plotAxis}=${info.s.toFixed(1)} ${u.microLength.label} | Total dZ=${info.dzTotal.toFixed(3)}, dZ₁=${info.dz1.toFixed(3)}, dZ₂=${info.dz2.toFixed(3)} ${u.microLength.label}`;
+    } else if (state.activePlot === 'fd' && state.lastFD && state.lastResult) {
+      const info = drawForceDisplacementPlot(canvas, state.lastFD, state.lastResult, u, x, opts);
+      if (info) probeEl.textContent = `δ=${info.delta.toFixed(3)} ${u.microLength.label} | F=${info.F.toFixed(1)} ${u.force.label} | Local Stiffness Cz=${info.Cz.toFixed(0)} ${u.stiffness.label}`;
     } else if (state.activePlot === 'sweep' && state.lastSweep && state.lastResult) {
-      const info = drawParametricSweepPlot(canvas, state.lastSweep, state.lastResult, u, x);
+      const info = drawParametricSweepPlot(canvas, state.lastSweep, state.lastResult, u, x, opts);
       if (info) probeEl.textContent = `${info.param}=${info.x.toFixed(2)} ${info.xUnit} | p₀=${info.p0.toFixed(1)} ${u.stress.label} | SF=${info.sf.toFixed(2)} | Cz=${info.Cz.toFixed(0)} ${u.stiffness.label}`;
     }
+  });
+
+  canvas.addEventListener('mouseleave', () => {
+    renderActivePlot();
   });
 
   $('btnPinSnapshot').addEventListener('click', () => {
@@ -1104,7 +1157,14 @@ function initEventListeners() {
       btn.classList.remove('pinned');
       btn.textContent = 'Pin A';
     } else if (state.lastResult && state.lastResult.valid) {
-      state.pinnedSnapshot = { p0: state.lastResult.p0, Cz: state.lastResult.Cz, sf: state.lastResult.plasticity.minSF };
+      const fdState = { ...readInputStateInSI(), loadMode: 'force', force: state.lastResult.inputs.F };
+      state.pinnedSnapshot = {
+        p0: state.lastResult.p0,
+        Cz: state.lastResult.Cz,
+        sf: state.lastResult.plasticity.minSF,
+        profile: computeZProfile(state.lastResult, state.plotBody, 120),
+        fd: computeForceDisplacement(fdState, 40),
+      };
       btn.classList.add('pinned');
       btn.textContent = 'Clear A';
     }
