@@ -16,6 +16,7 @@
 import { stressInvariants } from './elliptic.js';
 import {
   ellipticalStressNormalized,
+  ellipticalSurfaceDisplacement,
   ellipticalZAxisStressNormalized,
   solveEllipticalContact,
 } from './elliptical.js';
@@ -315,4 +316,87 @@ export function computeForceDisplacement(state, numPoints = 40) {
     }
   }
   return pts;
+}
+
+/**
+ * Generate 1D Surface Stress distribution at z = 0 along X-axis (y = 0) or Y-axis (x = 0).
+ * Covers [-1.8 * halfWidth, +1.8 * halfWidth], showing compressive core and rim tensile peaks.
+ */
+export function computeSurfaceStressProfile(result, { bodyIndex = 1, axis = 'x', numPoints = 140 } = {}) {
+  if (!result || !result.valid || result.p0 <= 0) return null;
+  const nu = bodyIndex === 1 ? result.inputs.nu1 : result.inputs.nu2;
+  const mu = result.inputs.mu || 0;
+  const slipDir = result.inputs.slipDir || 'x';
+  const p0 = result.p0;
+
+  const halfW = result.mode === 'line' ? result.b : axis === 'y' ? result.b : result.a;
+  const span = 1.8 * halfW;
+  const points = [];
+
+  for (let i = 0; i <= numPoints; i++) {
+    const s = -span + (2.0 * span * i) / numPoints;
+    let st;
+    if (result.mode === 'line') {
+      st = lineStressNormalized(s / result.b, 0, nu, mu);
+    } else if (axis === 'y') {
+      st = ellipticalStressNormalized(0, s / result.a, 0, result.k, nu, mu, slipDir);
+    } else {
+      st = ellipticalStressNormalized(s / result.a, 0, 0, result.k, nu, mu, slipDir);
+    }
+    const inv = stressInvariants(st.sx, st.sy, st.sz, st.txy, st.tyz, st.txz);
+    points.push({
+      s,
+      sx: st.sx * p0,
+      sy: st.sy * p0,
+      sz: st.sz * p0,
+      vm: inv.vonMises * p0,
+      tau: inv.tresca * p0,
+    });
+  }
+
+  return { axis: result.mode === 'line' ? 'x' : axis, halfWidth: halfW, points };
+}
+
+/**
+ * Generate 1D Surface Vertical Displacement profile dZ(s) along X or Y axis (z = 0),
+ * valid both inside and outside the contact area, split into total, Body 1, and Body 2.
+ */
+export function computeSurfaceDisplacement(result, { axis = 'x', numPoints = 140 } = {}) {
+  if (!result || !result.valid || result.delta <= 0) return null;
+  const halfW = result.mode === 'line' ? result.b : axis === 'y' ? result.b : result.a;
+  const span = 2.2 * halfW;
+  const share1 = result.delta > 0 ? result.delta1 / result.delta : 0.5;
+  const share2 = 1.0 - share1;
+  const points = [];
+
+  for (let i = 0; i <= numPoints; i++) {
+    const s = -span + (2.0 * span * i) / numPoints;
+    let dzTotal;
+    if (result.mode === 'line') {
+      const u = Math.abs(s) / result.b;
+      if (u <= 1.0) {
+        dzTotal = result.delta - (s * s) / (2.0 * result.Reff);
+      } else {
+        const sq = Math.sqrt(u * u - 1.0);
+        const drop = ((result.b * result.b) / (2.0 * result.Reff)) * (u * u - u * sq + Math.log(u + sq) + u * sq * 0);
+        // Exact continuous Johnson line exterior profile: u_z(x) = delta - (b^2/(2R*)) * (2*ln(u + sqrt(u^2-1)) + u^2 - u*sqrt(u^2-1) - 0) -> wait:
+        // At u=1: u^2 - u*sq + 2*ln(u+sq) = 1 => delta - b^2/(2R*) (continuous value!)
+        // Derivative w.r.t. u: 2u - sq - u^2/sq + 2/sq = 2u - (2u^2 - 1 - 2)/sq ... check exact slope 2u - 2*sq:
+        // d/du [ u^2 - u*sq + ln(u + sq) ] = 2u - sq - u^2/sq + 1/sq = 2u - (2u^2 - 2)/sq = 2u - 2*sq !! EXACT!!
+        dzTotal = Math.max(0, result.delta - drop);
+      }
+    } else if (axis === 'y') {
+      dzTotal = ellipticalSurfaceDisplacement(0, s, result);
+    } else {
+      dzTotal = ellipticalSurfaceDisplacement(s, 0, result);
+    }
+    points.push({
+      s,
+      dzTotal,
+      dz1: dzTotal * share1,
+      dz2: dzTotal * share2,
+    });
+  }
+
+  return { axis: result.mode === 'line' ? 'x' : axis, halfWidth: halfW, points };
 }

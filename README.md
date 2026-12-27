@@ -18,9 +18,9 @@ Try it live at **[foadsf.github.io/OpenHertz](https://foadsf.github.io/OpenHertz
 - **Stiffness & Energy**: Local normal stiffness $C_z = \mathrm{d}F/\mathrm{d}\delta$, Mindlin (1949) no-slip tangential stiffnesses $C_x, C_y$ (circular and elliptical via AGM complete elliptic integrals $K, E$), Johnson finite-depth line compression ($D_1, D_2$), and elastic strain energy $U$.
 - **Exact Subsurface Stress Fields (Body 1 & Body 2)**:
   - Singularity-free Carlson $R_D$ Z-axis stresses for arbitrary aspect ratio $k = b/a \in (0, 1]$ and Poisson's ratio $\nu \in [0, 0.5)$
+  - Exact 3D off-axis elliptical normal + full-slip tangential stress tensor via Whittaker-Radon projection (verified against 2D Boussinesq/Cerruti quadrature)
   - Exact 2D line normal + full-slip tangential stress tensor (Smith & Liu 1953)
-  - Exact 3D circular normal + full-slip tangential stress tensor (Huber 1904 / Hamilton 1983) and elliptical surface rim tensile stresses at $(a, 0)$ and $(0, b)$
-  - Rolling-contact orthogonal shear stresses $\tau_{zx}, \tau_{zy}$ and peak-to-peak alternating range $2\tau_{\text{orth}}$
+  - Surface rim tensile stresses at $(a, 0)$ and $(0, b)$ and rolling-contact orthogonal shear stresses $\tau_{zx}, \tau_{zy}$
 - **Tribology & Beyond-Hertz Extensions**:
   - **Surface Roughness**: Greenwood-Tripp / Johnson normalized roughness parameter $\alpha = \sigma/\delta$ correction and validity alerts
   - **Rolling Lifetime & Minimum Hardness**: Wöhler endurance derating $Z_N$ and minimum required hardness in Brinell (HB), Vickers (HV), and Rockwell C (HRC)
@@ -28,13 +28,16 @@ Try it live at **[foadsf.github.io/OpenHertz](https://foadsf.github.io/OpenHertz
   - **Elastic-Plastic Onset**: von Mises yield safety factor per body, critical yield load $F_y$, and regime classification
 
 ### Interactive UI/UX & Engineering Tools
-- **Native Browser LaTeX Equations**: Live formula sheet rendered natively via KaTeX (no static equation images)
-- **Interactive High-DPI Canvas Plots**:
+- **Offline Native Browser LaTeX Equations**: Self-hosted KaTeX (`vendor/katex/`) renders crisp equations 100% offline with zero external CDN dependency
+- **5 Interactive High-DPI Canvas Plots**:
   - 1D Z-axis subsurface stress depth profile ($\sigma_x, \sigma_y, \sigma_z, \tau_{\max}, \sigma_{\text{vM}}$) with hover crosshair readout
   - 2D $X$-$Z$ subsurface stress contour heatmap with perceptual colormap, live cursor stress probe, and peak marker
+  - 1D Surface stress distribution along $X$ or $Y$ axis at $z = 0$ (compressive core + rim tensile peaks)
+  - 1D Surface vertical displacement profile $dZ(x)$ / $dZ(y)$ inside and outside the contact zone
   - Force-displacement $F(\delta)$ curve with elastic strain energy shading
-- **SI & Imperial Units**: Instant bidirectional conversion (`mm`/`in`, `N`/`lbf`, `GPa`/`ksi`, `MPa`/`psi`, `N/mm`/`lbf/in`, `mJ`/`in·lbf`, `µm`/`µin`)
-- **Material Library**: 23 built-in industrial steels, stainless steels, titanium/aluminum alloys, ceramics, glass, carbide, and PEEK + custom user materials saved in `localStorage` and CSV export
+- **In-App Help, Traceability Matrix & Literature Tab**: Complete equation-to-reference traceability table and 19 peer-reviewed citations
+- **Bilingual UI (EN / NL) & SI / Imperial Units**: Instant English/Dutch switch and bidirectional SI/Imperial conversion
+- **Material Library Manager**: 23 built-in industrial materials with manufacturer/standard grade codes + Add, Update, Delete, Reset, CSV import, and CSV export
 - **Export**: One-click JSON, CSV, and PNG plot export; responsive light/dark desktop and mobile layout
 
 ---

@@ -465,3 +465,287 @@ export function drawForceDisplacementPlot(canvas, pts, currentResult, unitCfg) {
   ctx.fillText(`Normal Load F [${unitCfg.force.label}]`, 0, 0);
   ctx.restore();
 }
+
+/**
+ * Draw 1D Surface Stress Profile along X or Y axis at z = 0 (with hover crosshair).
+ */
+export function drawSurfaceStressPlot(canvas, data, unitCfg, hoverX = null) {
+  const { ctx, w, h } = setupCanvas(canvas);
+  const theme = getThemeColors();
+  ctx.fillStyle = theme.bg;
+  ctx.fillRect(0, 0, w, h);
+
+  if (!data || !data.points || data.points.length === 0) {
+    ctx.fillStyle = theme.axis;
+    ctx.font = '13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Enter a positive load F > 0 to plot surface stresses.', w / 2, h / 2);
+    return null;
+  }
+
+  const pad = { l: 64, r: 24, t: 32, b: 44 };
+  const pw = w - pad.l - pad.r;
+  const ph = h - pad.t - pad.b;
+
+  const lScale = unitCfg.microLength.fromSI;
+  const sScale = unitCfg.stress.fromSI;
+  const pts = data.points;
+  const xMin = pts[0].s * lScale;
+  const xMax = pts[pts.length - 1].s * lScale;
+
+  let yMin = 0;
+  let yMax = 0;
+  for (const pt of pts) {
+    for (const k of ['sx', 'sy', 'sz', 'vm']) {
+      const v = pt[k] * sScale;
+      if (v < yMin) yMin = v;
+      if (v > yMax) yMax = v;
+    }
+  }
+  const yPad = Math.max(1e-6, (yMax - yMin) * 0.08);
+  yMin -= yPad;
+  yMax += yPad;
+
+  const toX = (xv) => pad.l + ((xv - xMin) / (xMax - xMin)) * pw;
+  const toY = (yv) => pad.t + ph - ((yv - yMin) / (yMax - yMin)) * ph;
+
+  // Shaded contact zone [-halfWidth, +halfWidth]
+  const hw = data.halfWidth * lScale;
+  ctx.fillStyle = 'rgba(18, 58, 99, 0.06)';
+  ctx.fillRect(toX(-hw), pad.t, toX(hw) - toX(-hw), ph);
+
+  // Grid & ticks
+  ctx.strokeStyle = theme.grid;
+  ctx.lineWidth = 1;
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.fillStyle = theme.axis;
+
+  for (let i = 0; i <= 6; i++) {
+    const xv = xMin + ((xMax - xMin) * i) / 6;
+    const px = toX(xv);
+    ctx.beginPath();
+    ctx.moveTo(px, pad.t);
+    ctx.lineTo(px, pad.t + ph);
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.fillText(xv.toFixed(0), px, pad.t + ph + 16);
+  }
+  for (let i = 0; i <= 6; i++) {
+    const yv = yMin + ((yMax - yMin) * i) / 6;
+    const py = toY(yv);
+    ctx.beginPath();
+    ctx.moveTo(pad.l, py);
+    ctx.lineTo(pad.l + pw, py);
+    ctx.stroke();
+    ctx.textAlign = 'right';
+    ctx.fillText(yv.toFixed(0), pad.l - 8, py + 4);
+  }
+
+  // Zero axis
+  if (yMin < 0 && yMax > 0) {
+    ctx.strokeStyle = theme.axis;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(pad.l, toY(0));
+    ctx.lineTo(pad.l + pw, toY(0));
+    ctx.stroke();
+  }
+
+  const series = [
+    { key: 'sx', label: 'σ_x (surface)', color: '#0c7a6b', width: 2.3 },
+    { key: 'sy', label: 'σ_y (surface)', color: '#64748b', width: 1.9, dash: [5, 3] },
+    { key: 'sz', label: 'σ_z (-p)', color: '#123a63', width: 2.0 },
+    { key: 'vm', label: 'von Mises', color: '#c62828', width: 2.0 },
+  ];
+
+  for (const s of series) {
+    ctx.save();
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = s.width;
+    if (s.dash) ctx.setLineDash(s.dash);
+    ctx.beginPath();
+    pts.forEach((pt, idx) => {
+      const px = toX(pt.s * lScale);
+      const py = toY(pt[s.key] * sScale);
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  let lx = pad.l;
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  for (const s of series) {
+    ctx.fillStyle = s.color;
+    ctx.fillRect(lx, 10, 12, 3);
+    ctx.fillStyle = theme.text;
+    ctx.fillText(s.label, lx + 16, 15);
+    lx += ctx.measureText(s.label).width + 28;
+  }
+
+  ctx.fillStyle = theme.text;
+  ctx.font = '12px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`Surface Position ${data.axis} [${unitCfg.microLength.label}] (shaded = contact zone)`, pad.l + pw / 2, h - 8);
+  ctx.save();
+  ctx.translate(16, pad.t + ph / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillText(`Surface Stress [${unitCfg.stress.label}]`, 0, 0);
+  ctx.restore();
+
+  if (hoverX !== null && hoverX >= pad.l && hoverX <= pad.l + pw) {
+    const frac = (hoverX - pad.l) / pw;
+    const idx = Math.min(pts.length - 1, Math.max(0, Math.round(frac * (pts.length - 1))));
+    const pt = pts[idx];
+    const cx = toX(pt.s * lScale);
+    ctx.strokeStyle = theme.axis;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(cx, pad.t);
+    ctx.lineTo(cx, pad.t + ph);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    return {
+      s: pt.s * lScale,
+      sx: pt.sx * sScale,
+      sy: pt.sy * sScale,
+      sz: pt.sz * sScale,
+      vm: pt.vm * sScale,
+    };
+  }
+  return null;
+}
+
+/**
+ * Draw 1D Surface Vertical Displacement Profile dZ(s) along X or Y axis (z = 0).
+ */
+export function drawSurfaceDisplacementPlot(canvas, data, unitCfg, hoverX = null) {
+  const { ctx, w, h } = setupCanvas(canvas);
+  const theme = getThemeColors();
+  ctx.fillStyle = theme.bg;
+  ctx.fillRect(0, 0, w, h);
+
+  if (!data || !data.points || data.points.length === 0) {
+    ctx.fillStyle = theme.axis;
+    ctx.font = '13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Enter a positive load F > 0 to plot surface displacement.', w / 2, h / 2);
+    return null;
+  }
+
+  const pad = { l: 64, r: 24, t: 32, b: 44 };
+  const pw = w - pad.l - pad.r;
+  const ph = h - pad.t - pad.b;
+
+  const lScale = unitCfg.microLength.fromSI;
+  const pts = data.points;
+  const xMin = pts[0].s * lScale;
+  const xMax = pts[pts.length - 1].s * lScale;
+
+  let yMax = 0;
+  for (const pt of pts) {
+    const v = pt.dzTotal * lScale;
+    if (v > yMax) yMax = v;
+  }
+  yMax = Math.max(1e-6, yMax * 1.1);
+
+  const toX = (xv) => pad.l + ((xv - xMin) / (xMax - xMin)) * pw;
+  const toY = (yv) => pad.t + ph - (yv / yMax) * ph;
+
+  // Shaded contact zone
+  const hw = data.halfWidth * lScale;
+  ctx.fillStyle = 'rgba(12, 122, 107, 0.08)';
+  ctx.fillRect(toX(-hw), pad.t, toX(hw) - toX(-hw), ph);
+
+  ctx.strokeStyle = theme.grid;
+  ctx.lineWidth = 1;
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.fillStyle = theme.axis;
+
+  for (let i = 0; i <= 6; i++) {
+    const xv = xMin + ((xMax - xMin) * i) / 6;
+    const px = toX(xv);
+    ctx.beginPath();
+    ctx.moveTo(px, pad.t);
+    ctx.lineTo(px, pad.t + ph);
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.fillText(xv.toFixed(0), px, pad.t + ph + 16);
+  }
+  for (let i = 0; i <= 5; i++) {
+    const yv = (yMax * i) / 5;
+    const py = toY(yv);
+    ctx.beginPath();
+    ctx.moveTo(pad.l, py);
+    ctx.lineTo(pad.l + pw, py);
+    ctx.stroke();
+    ctx.textAlign = 'right';
+    ctx.fillText(yv.toFixed(2), pad.l - 8, py + 4);
+  }
+
+  const series = [
+    { key: 'dzTotal', label: 'Total dZ', color: '#123a63', width: 2.5 },
+    { key: 'dz1', label: 'Body 1 dZ₁', color: '#0c7a6b', width: 2.0 },
+    { key: 'dz2', label: 'Body 2 dZ₂', color: '#b86e18', width: 2.0, dash: [5, 4] },
+  ];
+
+  for (const s of series) {
+    ctx.save();
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = s.width;
+    if (s.dash) ctx.setLineDash(s.dash);
+    ctx.beginPath();
+    pts.forEach((pt, idx) => {
+      const px = toX(pt.s * lScale);
+      const py = toY(pt[s.key] * lScale);
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  let lx = pad.l;
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  for (const s of series) {
+    ctx.fillStyle = s.color;
+    ctx.fillRect(lx, 10, 12, 3);
+    ctx.fillStyle = theme.text;
+    ctx.fillText(s.label, lx + 16, 15);
+    lx += ctx.measureText(s.label).width + 28;
+  }
+
+  ctx.fillStyle = theme.text;
+  ctx.font = '12px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`Surface Position ${data.axis} [${unitCfg.microLength.label}] (shaded = contact zone)`, pad.l + pw / 2, h - 8);
+  ctx.save();
+  ctx.translate(16, pad.t + ph / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillText(`Surface Deflection dZ [${unitCfg.microLength.label}]`, 0, 0);
+  ctx.restore();
+
+  if (hoverX !== null && hoverX >= pad.l && hoverX <= pad.l + pw) {
+    const frac = (hoverX - pad.l) / pw;
+    const idx = Math.min(pts.length - 1, Math.max(0, Math.round(frac * (pts.length - 1))));
+    const pt = pts[idx];
+    const cx = toX(pt.s * lScale);
+    ctx.strokeStyle = theme.axis;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(cx, pad.t);
+    ctx.lineTo(cx, pad.t + ph);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    return {
+      s: pt.s * lScale,
+      dzTotal: pt.dzTotal * lScale,
+      dz1: pt.dz1 * lScale,
+      dz2: pt.dz2 * lScale,
+    };
+  }
+  return null;
+}

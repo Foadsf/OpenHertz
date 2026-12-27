@@ -42,7 +42,7 @@ jobs:
         run: |
           mkdir -p _site
           cp index.html .nojekyll Library.csv _site/
-          cp -r src pics _site/
+          cp -r src pics vendor _site/
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:

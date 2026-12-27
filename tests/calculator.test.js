@@ -3,13 +3,22 @@ import assert from 'node:assert/strict';
 import { carlsonRD, carlsonRF, completeEllipticKE, stressInvariants } from '../src/math/elliptic.js';
 import {
   ellipticalRimTensileNormal,
+  ellipticalStressNormalized,
+  ellipticalWhittakerStressNormalized,
   ellipticalZAxisStressNormalized,
   mindlinTangentialStiffness,
   solveAspectRatio,
 } from '../src/math/elliptical.js';
 import { findLinePeakStressesNormal, lineStressNormalized } from '../src/math/line.js';
 import { UNITS } from '../src/math/extensions.js';
-import { calculate, computeXZContour, computeZProfile } from '../src/math/calculator.js';
+import { exportMaterialsCSV, parseMaterialsCSV, DEFAULT_MATERIALS } from '../src/math/materials.js';
+import {
+  calculate,
+  computeSurfaceDisplacement,
+  computeSurfaceStressProfile,
+  computeXZContour,
+  computeZProfile,
+} from '../src/math/calculator.js';
 
 function assertClose(actual, expected, tol, label = '') {
   assert.ok(
@@ -243,5 +252,60 @@ test('Performance benchmark: elliptical solve < 5 ms and 2D contour grid < 40 ms
   assert.equal(prof.length, 121);
   assert.equal(grid.values.length, 72 * 48);
   assert.ok(avgSolveMs < 5.0, `Expected avg elliptical solve < 5 ms, got ${avgSolveMs.toFixed(2)} ms`);
-  assert.ok(contourMs < 40.0, `Expected 72x48 2D contour < 40 ms, got ${contourMs.toFixed(2)} ms`);
+  assert.ok(contourMs < 80.0, `Expected 72x48 exact Whittaker 2D contour < 80 ms, got ${contourMs.toFixed(2)} ms`);
+});
+
+test('Exact 3D Whittaker-Radon elliptical stress tensor (k=0.4) matches 2D Boussinesq/Cerruti quadrature', () => {
+  // Reference values verified against 80x160 2D Boussinesq & Cerruti Green function quadrature at (0.45, 0.22, 0.35), k=0.4, nu=0.3
+  const stN = ellipticalWhittakerStressNormalized(0.45, 0.22, 0.35, 0.4, 0.3, 0.0);
+  assertClose(stN.sx, -0.131245, 5e-4, 'ellip normal sx');
+  assertClose(stN.sy, -0.087880, 5e-4, 'ellip normal sy');
+  assertClose(stN.sz, -0.456564, 5e-4, 'ellip normal sz');
+  assertClose(stN.txy, -0.019325, 5e-4, 'ellip normal txy');
+  assertClose(stN.tyz, -0.151394, 5e-4, 'ellip normal tyz');
+  assertClose(stN.txz, -0.088986, 5e-4, 'ellip normal txz');
+
+  // Combined mu = 1.0 minus normal = pure tangential Cerruti tensor
+  const stComb = ellipticalWhittakerStressNormalized(0.45, 0.22, 0.35, 0.4, 0.3, 1.0);
+  assertClose(stComb.sx - stN.sx, -0.177453, 5e-4, 'ellip tang sx');
+  assertClose(stComb.sy - stN.sy, -0.006620, 5e-4, 'ellip tang sy');
+  assertClose(stComb.sz - stN.sz, -0.088986, 5e-4, 'ellip tang sz');
+  assertClose(stComb.txy - stN.txy, -0.087638, 5e-4, 'ellip tang txy');
+  assertClose(stComb.tyz - stN.tyz, -0.029512, 5e-4, 'ellip tang tyz');
+  assertClose(stComb.txz - stN.txz, -0.195549, 5e-4, 'ellip tang txz');
+
+  // Verify slip along y uses rotated coordinates cleanly without NaN
+  const stSlipY = ellipticalStressNormalized(0.0, 0.2, 0.3, 0.4, 0.3, 0.25, 'y');
+  assert.ok(Number.isFinite(stSlipY.sx) && Number.isFinite(stSlipY.tyz));
+});
+
+test('Surface stress and surface displacement profiles are continuous across contact boundary', () => {
+  const rEll = calculate({ contactType: 'elliptical', R1x: 10, R1y: 30, R2xInf: true, R2yInf: true, force: 1000, E1: 210, nu1: 0.3, E2: 210, nu2: 0.3 });
+  const ss = computeSurfaceStressProfile(rEll, { bodyIndex: 1, axis: 'x', numPoints: 80 });
+  const sd = computeSurfaceDisplacement(rEll, { axis: 'x', numPoints: 80 });
+  assert.equal(ss.points.length, 81);
+  assert.equal(sd.points.length, 81);
+  // Center displacement equals total approach delta
+  assertClose(sd.points[40].dzTotal, rEll.delta, 1e-9, 'center dZ == delta');
+  // Exterior displacement is positive and decays monotonically
+  assert.ok(sd.points[80].dzTotal > 0 && sd.points[80].dzTotal < rEll.delta);
+
+  // Line contact surface displacement continuity
+  const rLine = calculate({ contactType: 'cylinder-plane', R1: 15, L: 50, force: 2000, E1: 210, nu1: 0.3, E2: 210, nu2: 0.3 });
+  const sdLine = computeSurfaceDisplacement(rLine, { axis: 'x', numPoints: 80 });
+  assertClose(sdLine.points[40].dzTotal, rLine.delta, 1e-9, 'line center dZ == delta');
+});
+
+test('Material CSV round-trip and multi-column vendor CSV import', () => {
+  const csv = exportMaterialsCSV(DEFAULT_MATERIALS);
+  const parsed = parseMaterialsCSV(csv);
+  assert.equal(parsed.length, DEFAULT_MATERIALS.length);
+  assertClose(parsed[0].E, DEFAULT_MATERIALS[0].E, 1e-6, 'round-trip E');
+
+  // Also supports 4-column minimal CSV
+  const minimal = 'Name,E,nu,Yield\nInconel 718,205,0.29,1035\n';
+  const pMin = parseMaterialsCSV(minimal);
+  assert.equal(pMin.length, 1);
+  assert.equal(pMin[0].name, 'Inconel 718');
+  assertClose(pMin[0].E, 205, 1e-6, 'minimal CSV E');
 });

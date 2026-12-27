@@ -4,12 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OpenHertz - Open-Source Hertzian Contact Mechanics Calculator</title>
-  <meta name="description" content="Cross-platform FLOSS Hertzian contact mechanics solver for circular, elliptical, and line contacts with Mindlin tangential stiffness, full-slip subsurface stress contours, rolling fatigue, adhesion, and native LaTeX equations.">
+  <meta name="description" content="Cross-platform FLOSS Hertzian contact mechanics solver for circular, elliptical, and line contacts with Mindlin tangential stiffness, exact 3D full-slip subsurface stress contours, rolling fatigue, adhesion, and offline native LaTeX equations.">
   <link rel="icon" type="image/jpeg" href="pics/favicon.jpg">
   <link rel="stylesheet" href="src/styles/main.css">
-  <!-- Native browser LaTeX rendering via KaTeX -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css" crossorigin="anonymous">
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.js" crossorigin="anonymous"></script>
+  <!-- Self-hosted offline KaTeX 0.16.21 for crisp native browser LaTeX rendering -->
+  <link rel="stylesheet" href="vendor/katex/katex.min.css">
+  <script defer src="vendor/katex/katex.min.js"></script>
 </head>
 <body>
   <header class="topbar">
@@ -18,7 +18,7 @@
         <div class="brand-mark">OH</div>
         <div>
           <h1>OpenHertz</h1>
-          <p>FLOSS Hertzian Contact Mechanics · Circular, Elliptical &amp; Line Contacts</p>
+          <p id="appSubtitle">FLOSS Hertzian Contact Mechanics · Circular, Elliptical &amp; Line Contacts</p>
         </div>
       </div>
       <div class="topbar-controls">
@@ -26,6 +26,10 @@
         <div class="segmented" role="group" aria-label="Unit System">
           <button id="btnUnitSI" type="button" class="active">SI (mm, N, MPa)</button>
           <button id="btnUnitImp" type="button">Imperial (in, lbf, psi)</button>
+        </div>
+        <div class="segmented" role="group" aria-label="Language">
+          <button id="btnLangEN" type="button" class="active">EN</button>
+          <button id="btnLangNL" type="button">NL</button>
         </div>
         <button id="btnTheme" type="button" class="btn">Dark Theme</button>
         <a class="btn" href="https://github.com/Foadsf/OpenHertz" target="_blank" rel="noopener">GitHub</a>
@@ -37,10 +41,10 @@
     <!-- LEFT COLUMN: INPUTS -->
     <aside class="panel stack" id="inputsForm">
       <div>
-        <h2 class="section-title">1. Contact Geometry</h2>
+        <h2 class="section-title" id="secGeometry">1. Contact Geometry</h2>
         <div id="diagramBox" class="diagram-box"></div>
         <div class="field">
-          <label for="contactType" data-tip="Select the contacting geometry. Concave cups/grooves and general 3D elliptical contacts with arbitrary skew angle are fully supported.">Contact Type</label>
+          <label for="contactType" id="lblContactType" data-tip="Select the contacting geometry. Concave cups/grooves and general 3D elliptical contacts with arbitrary skew angle are fully supported.">Contact Type</label>
           <select id="contactType">
             <option value="sphere-plane" selected>Sphere on Flat Plane (Circular)</option>
             <option value="sphere-sphere">Sphere on Sphere (Circular)</option>
@@ -117,7 +121,7 @@
 
       <div class="form-grid">
         <div class="field">
-          <label for="force" data-tip="Applied normal contact load F."><span>Normal Load F</span><span class="unit-tag" data-unit-kind="force">N</span></label>
+          <label for="force" data-tip="Applied normal contact load F."><span id="lblNormalLoad">Normal Load F</span><span class="unit-tag" data-unit-kind="force">N</span></label>
           <input id="force" type="number" step="any" min="0" value="1000">
         </div>
         <div class="field hidden" id="fieldPsi">
@@ -128,9 +132,9 @@
 
       <!-- Materials -->
       <div>
-        <h2 class="section-title">2. Materials</h2>
+        <h2 class="section-title" id="secMaterials">2. Materials</h2>
         <div class="field" style="margin-bottom: 8px;">
-          <label for="mat1Select">Body 1 Material</label>
+          <label for="mat1Select" id="lblBody1Mat">Body 1 Material</label>
           <select id="mat1Select"></select>
         </div>
         <div class="form-grid" style="margin-bottom: 8px;">
@@ -150,11 +154,11 @@
 
         <label class="checkbox-row">
           <input id="sameMaterial" type="checkbox" checked>
-          <span>Body 2 uses the same material as Body 1</span>
+          <span id="lblSameMat">Body 2 uses the same material as Body 1</span>
         </label>
 
         <div class="field" style="margin-bottom: 8px;">
-          <label for="mat2Select">Body 2 Material</label>
+          <label for="mat2Select" id="lblBody2Mat">Body 2 Material</label>
           <select id="mat2Select"></select>
         </div>
         <div class="form-grid">
@@ -175,7 +179,7 @@
 
       <!-- Optional Engineering Extensions -->
       <details class="accordion">
-        <summary>3. Tangential Load / Full Slip (Friction μ)</summary>
+        <summary id="secFriction">3. Tangential Load / Full Slip (Friction μ)</summary>
         <div class="form-grid">
           <div class="field">
             <label for="friction" data-tip="Coefficient of sliding friction μ for full-slip tangential traction q = μ·p (0 = frictionless normal contact)."><span>Friction μ</span><span class="unit-tag">-</span></label>
@@ -192,7 +196,7 @@
       </details>
 
       <details class="accordion">
-        <summary>4. Roughness, Rolling Lifetime &amp; Adhesion</summary>
+        <summary id="secExtensions">4. Roughness, Rolling Lifetime &amp; Adhesion</summary>
         <div class="form-grid">
           <div class="field">
             <label for="Ra1" data-tip="Arithmetic average surface roughness Ra of Body 1 (Greenwood-Tripp model, σ ≈ 1.25·Ra)."><span>Roughness Ra₁</span><span class="unit-tag" data-unit-kind="roughness">µm</span></label>
@@ -214,26 +218,38 @@
       </details>
 
       <details class="accordion">
-        <summary>5. Save Custom Material / Export Library</summary>
+        <summary id="secMatMgr">5. Material Library Manager (Add / Edit / Delete / CSV)</summary>
         <div class="form-grid single">
           <div class="field">
-            <label for="customMatName">Save Current Body 1 Properties as Custom Material</label>
-            <div class="input-row">
-              <input id="customMatName" type="text" placeholder="e.g. Custom Inconel 718">
-              <button id="btnAddMat" type="button" class="btn btn-primary">Save</button>
+            <label for="customMatName">Save / Update Current Body 1 Properties</label>
+            <input id="customMatName" type="text" placeholder="Material name (e.g. Inconel 718)">
+            <input id="customMatGrade" type="text" placeholder="Grade / vendor code (optional, e.g. AMS 5662)">
+            <div class="input-row" style="margin-top: 4px;">
+              <button id="btnAddMat" type="button" class="btn btn-primary" style="flex: 1;">Add New</button>
+              <button id="btnUpdateMat" type="button" class="btn" style="flex: 1;">Update Selected</button>
+              <button id="btnDeleteMat" type="button" class="btn" style="flex: 1;">Delete</button>
             </div>
           </div>
-          <button id="btnExportMats" type="button" class="btn">Export Material Library (CSV)</button>
+          <div class="input-row">
+            <label class="btn" style="flex: 1; justify-content: center;">
+              Import CSV
+              <input id="inputImportMats" type="file" accept=".csv,.txt" class="hidden">
+            </label>
+            <button id="btnExportMats" type="button" class="btn" style="flex: 1; justify-content: center;">Export CSV</button>
+            <button id="btnResetMats" type="button" class="btn" title="Restore built-in 23 materials">Reset</button>
+          </div>
+          <div id="matMgrStatus" class="unit-tag"></div>
         </div>
       </details>
     </aside>
 
-    <!-- RIGHT COLUMN: RESULTS, PLOTS & EQUATIONS -->
+    <!-- RIGHT COLUMN: RESULTS, PLOTS, EQUATIONS & HELP -->
     <section class="panel">
       <div class="tabs" role="tablist">
-        <button type="button" class="tab-btn active" data-tab="results">Results</button>
-        <button type="button" class="tab-btn" data-tab="plots">Interactive Plots</button>
-        <button type="button" class="tab-btn" data-tab="equations">Equations (LaTeX)</button>
+        <button type="button" class="tab-btn active" data-tab="results" id="tabBtnResults">Results</button>
+        <button type="button" class="tab-btn" data-tab="plots" id="tabBtnPlots">Interactive Plots</button>
+        <button type="button" class="tab-btn" data-tab="equations" id="tabBtnEquations">Equations (LaTeX)</button>
+        <button type="button" class="tab-btn" data-tab="help" id="tabBtnHelp">Help &amp; Traceability</button>
         <div style="margin-left: auto; display: flex; gap: 6px; align-items: center;">
           <button id="btnExportCSV" type="button" class="btn">Export CSV</button>
           <button id="btnExportJSON" type="button" class="btn">Export JSON</button>
@@ -255,11 +271,17 @@
             <select id="plotTypeSelect" aria-label="Plot Type">
               <option value="zprofile">1D Subsurface Stress along Z-Axis</option>
               <option value="contour">2D Subsurface Stress Contour (X-Z Plane)</option>
+              <option value="surfstress">1D Surface Stress at z = 0 (X / Y Axis)</option>
+              <option value="surfdisp">1D Surface Displacement dZ (X / Y Axis)</option>
               <option value="fd">Force vs Displacement F(δ)</option>
             </select>
             <select id="plotBodySelect" aria-label="Target Body">
               <option value="1">Body 1</option>
               <option value="2">Body 2</option>
+            </select>
+            <select id="plotAxisSelect" class="hidden" aria-label="Surface Axis">
+              <option value="x">Along X-Axis (a)</option>
+              <option value="y">Along Y-Axis (b)</option>
             </select>
             <select id="contourFieldSelect" class="hidden" aria-label="Contour Field">
               <option value="vonMises">von Mises Stress σ_vM</option>
@@ -281,12 +303,17 @@
       <div id="tab-equations" class="tab-pane">
         <div id="equationsContainer" class="eq-list"></div>
       </div>
+
+      <!-- TAB 4: HELP, TRACEABILITY & LITERATURE -->
+      <div id="tab-help" class="tab-pane">
+        <div id="helpContainer"></div>
+      </div>
     </section>
   </main>
 
   <footer class="footer">
-    <span>OpenHertz: Free, Libre &amp; Open Source Software (MIT License) · No server required, 100% client-side computation.</span>
-    <span>References: Hertz (1881) · Mindlin (1949) · Smith &amp; Liu (1953) · Hamilton (1983) · Carlson (1994) · Johnson (2003) · Green (2005) · Greenwood (2018, 2022)</span>
+    <span>OpenHertz: Free, Libre &amp; Open Source Software (MIT License) · 100% client-side &amp; offline capable.</span>
+    <span>References: Hertz (1881) · Mindlin (1949) · Smith &amp; Liu (1953) · Hamilton (1983) · Sackfield &amp; Hills (1983) · Carlson (1994) · Johnson (2003) · Green (2005) · Greenwood (2018, 2022)</span>
   </footer>
 
   <script type="module" src="src/ui/app.js"></script>

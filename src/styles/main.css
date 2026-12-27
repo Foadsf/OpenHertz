@@ -682,3 +682,63 @@ details.accordion[open] summary {
 .hidden {
   display: none !important;
 }
+
+/* Help & Traceability Tab */
+.help-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.help-list {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.help-list li {
+  margin-bottom: 5px;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.trace-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.trace-table th,
+.trace-table td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.trace-table th {
+  font-weight: 700;
+  color: var(--brand-primary);
+  background: var(--bg-subtle);
+}
+
+.trace-table td:last-child {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+  color: var(--brand-teal);
+}
+
+.ref-list {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  list-style: none;
+}
+
+.ref-list li {
+  margin-bottom: 5px;
+  text-indent: -16px;
+}
