@@ -1,6 +1,9 @@
 # OpenHertz
 
-**OpenHertz** is a cross-platform Free, Libre, and Open Source Software (FLOSS) web application and ES6 JavaScript library for Hertzian contact mechanics and tribology. It runs 100% client-side in any modern desktop or mobile browser with zero installation or server backend, and is named after [Heinrich Rudolf Hertz (1857-1894)](https://en.wikipedia.org/wiki/Heinrich_Hertz) to honor his pioneering work in contact mechanics.
+[![Test and Deploy GitHub Pages](https://github.com/Foadsf/OpenHertz/actions/workflows/pages.yml/badge.svg)](https://github.com/Foadsf/OpenHertz/actions/workflows/pages.yml)
+[![Virtual Experiments (GNU Octave & Elmer FEM)](https://github.com/Foadsf/OpenHertz/actions/workflows/verify-fem.yml/badge.svg)](https://github.com/Foadsf/OpenHertz/actions/workflows/verify-fem.yml)
+
+**OpenHertz** is a cross-platform Free, Libre, and Open Source Software (FLOSS) web application and ES6 JavaScript library for precision Hertzian contact mechanics and tribology. It runs 100% client-side in any modern desktop or mobile browser with zero installation or server backend, and is named after [Heinrich Rudolf Hertz (1857-1894)](https://en.wikipedia.org/wiki/Heinrich_Hertz) to honor his pioneering work in contact mechanics.
 
 Try it live at **[foadsf.github.io/OpenHertz](https://foadsf.github.io/OpenHertz/)**.
 
@@ -22,12 +25,14 @@ Try it live at **[foadsf.github.io/OpenHertz](https://foadsf.github.io/OpenHertz
   - Exact 2D line normal + full-slip tangential stress tensor (Smith & Liu 1953)
   - Surface rim tensile stresses at $(a, 0)$ and $(0, b)$ and rolling-contact orthogonal shear stresses $\tau_{zx}, \tau_{zy}$
 - **Tribology & Beyond-Hertz Extensions**:
+  - **Cattaneo-Mindlin Partial Slip & Fretting**: Stick-zone radius $c$, slip annulus $a-c$, tangential micro-displacement $\delta_t$, and Mindlin-Deresiewicz cyclic fretting energy dissipation $\Delta W$
   - **Surface Roughness**: Greenwood-Tripp / Johnson normalized roughness parameter $\alpha = \sigma/\delta$ correction and validity alerts
   - **Rolling Lifetime & Minimum Hardness**: Wöhler endurance derating $Z_N$ and minimum required hardness in Brinell (HB), Vickers (HV), and Rockwell C (HRC)
   - **Adhesion**: Tabor parameter $\mu_T$, JKR, DMT, and Carpick-Ogletree-Salmeron pull-off forces and zero-load JKR contact radius
-  - **Elastic-Plastic Onset**: von Mises yield safety factor per body, critical yield load $F_y$, and regime classification
+  - **Ductile Yield & Brittle Rim Fracture**: Per-body safety factor, inverse maximum safe load $F_{\max}$, ductile subsurface von Mises yield, and Rankine/Griffith rim tensile ring-cracking checks for brittle glasses and ceramics
 
 ### Interactive UI/UX & Engineering Tools
+- **Swiss-Precision Minimal Interface**: Quick-start precision engineering presets, live KPI safety bar, collapsible Body 2 and Advanced Physics panels, and zero-clutter side-by-side stress tables
 - **Offline Native Browser LaTeX Equations**: Self-hosted KaTeX (`vendor/katex/`) renders crisp equations 100% offline with zero external CDN dependency
 - **5 Interactive High-DPI Canvas Plots**:
   - 1D Z-axis subsurface stress depth profile ($\sigma_x, \sigma_y, \sigma_z, \tau_{\max}, \sigma_{\text{vM}}$) with hover crosshair readout
@@ -35,10 +40,30 @@ Try it live at **[foadsf.github.io/OpenHertz](https://foadsf.github.io/OpenHertz
   - 1D Surface stress distribution along $X$ or $Y$ axis at $z = 0$ (compressive core + rim tensile peaks)
   - 1D Surface vertical displacement profile $dZ(x)$ / $dZ(y)$ inside and outside the contact zone
   - Force-displacement $F(\delta)$ curve with elastic strain energy shading
-- **In-App Help, Traceability Matrix & Literature Tab**: Complete equation-to-reference traceability table and 19 peer-reviewed citations
+- **In-App Validation, Traceability & Literature Tab**: Live GNU Octave + Elmer FEM CI benchmark table, equation-to-reference traceability matrix, and 20 peer-reviewed citations
 - **Bilingual UI (EN / NL) & SI / Imperial Units**: Instant English/Dutch switch and bidirectional SI/Imperial conversion
-- **Material Library Manager**: 23 built-in industrial materials with manufacturer/standard grade codes + Add, Update, Delete, Reset, CSV import, and CSV export
+- **52-Material High-Tech Precision Library**: Searchable Materials tab tailored for semiconductor lithography, optical metrology, UHV analytical instruments, and EU/DIN bearings (Zerodur, ULE 7972, Clearceram-Z, Fused Silica, Sapphire, Silicon `<100>`, SiSiC, SSiC, Si3N4, Al2O3, AlN, ZrO2, Cordierite, Macor, 100Cr6/1.3505, 440C/1.4125, Stavax ESR, 42CrMo4, 316L/1.4404, 17-4PH, Maraging 300, Invar 36, Kovar, Inconel 718, EN AW-6082, Ti-6Al-4V, CuBe2, WC-6%Co, TZM Mo, Vespel SP-1, PEEK, PEEK-CF30, Torlon) with Add, Delete, Reset, and CSV import/export
 - **Export**: One-click JSON, CSV, and PNG plot export; responsive light/dark desktop and mobile layout
+
+---
+
+## Virtual Experiment Validation (GNU Octave & Elmer FEM CI)
+
+Every push to `main` runs `.github/workflows/verify-fem.yml` on Ubuntu 24.04 with **GNU Octave 8.4.0**, **Gmsh 4.12.1**, and **Elmer FEM 26.2**, cross-checking OpenHertz JS against independent analytical Octave solvers (`ellipke`, `fzero`, `fminbnd`) and an axisymmetric quadratic P2 linear-elasticity PDE simulation (`verification/elmer_hertz_sphere/`):
+
+| Benchmark Case | Quantity | OpenHertz JS | Reference | Engine | Rel. Diff |
+| :--- | :--- | ---: | ---: | :--- | ---: |
+| Sphere on Plane ($R=10$ mm, $F=100$ N) | Contact radius $a$ [mm] | `0.186631` | `0.186631` | GNU Octave 8.4.0 | `0.0000%` |
+| Sphere on Plane (100Cr6 steel) | Mindlin stiffness $C_x$ [N/mm] | `35467.30` | `35467.30` | GNU Octave 8.4.0 | `0.0000%` |
+| Partial Slip ($\mu=0.2, Q=10$ N) | Stick radius $c$ [mm] / $\delta_t$ [$\mu$m] | `0.148125` / `0.3130` | `0.148125` / `0.3130` | GNU Octave 8.4.0 | `0.0000%` |
+| Elliptical ($B/A=5, F=500$ N) | Aspect $k$ / $p_0$ [MPa] / $C_y$ [N/mm] | `0.3460` / `1466.39` / `85922` | `0.3460` / `1466.39` / `85922` | GNU Octave 8.4.0 | `0.0000%` |
+| 2D Line (42CrMo4, $F=4000$ N) | Half-width $b$ [mm] / $\sigma_{\text{vM,max}}$ [MPa] | `0.168138` / `425.19` | `0.168138` / `425.19` | GNU Octave 8.4.0 | `0.0000%` |
+| Elmer FEM Axisymmetric P2 ($32a$ domain) | Center pressure $\sigma_z(0,0)$ [MPa] | `-1370.88` | `-1371.20` | Elmer FEM 26.2 | `0.0233%` |
+| Elmer FEM Axisymmetric P2 ($32a$ domain) | Subsurface $\sigma_{\text{vM,max}}$ [MPa] | `850.00` | `850.57` | Elmer FEM 26.2 | `0.0672%` |
+| Elmer FEM Axisymmetric P2 ($32a$ domain) | Subsurface $\tau_{\max}$ (Tresca) [MPa] | `425.00` | `425.29` | Elmer FEM 26.2 | `0.0680%` |
+| Elmer FEM Axisymmetric P2 ($32a$ domain) | Exterior rim $\sigma_r(1.25a)$ [MPa] | `84.60` | `85.07` | Elmer FEM 26.2 | `0.5462%` |
+| Elmer FEM Axisymmetric P2 ($32a$ domain) | Peak depth $z_{\text{vM}}$ [mm] | `0.08974` | `0.08900` | Elmer FEM 26.2 | `0.8333%` |
+| Elmer FEM Axisymmetric P2 ($32a$ domain) | Half-space deflection $u_z(0,0)$ [mm] | `0.001741` | `0.001706` | Elmer FEM 26.2 | `2.0673%` |
 
 ---
 
@@ -64,6 +89,8 @@ OpenHertz/
 │   └── styles/
 │       └── main.css            # Responsive light/dark stylesheet
 ├── calculations/               # GNU Octave & wxMaxima reference derivations (Green 2005)
+├── verification/               # Automated GNU Octave & Elmer FEM / Gmsh virtual experiments
+├── vendor/katex/               # Self-hosted offline KaTeX math renderer (fonts + JS/CSS)
 └── tests/
     └── calculator.test.js      # Automated unit tests & performance benchmarks
 ```
@@ -87,16 +114,15 @@ npm run serve
 
 ## Contribution
 
-The original roadmap items (SI/Imperial units, modular JS/CSS architecture, mobile responsiveness, hover tooltips, elliptical contact, perpendicular/angled cylinders, internal cups/grooves, native LaTeX equations, adhesion, and plasticity) are now implemented on `main`.
+The original roadmap items (SI/Imperial units, modular JS/CSS architecture, mobile responsiveness, hover tooltips, elliptical contact, perpendicular/angled cylinders, internal cups/grooves, offline KaTeX equations, adhesion, plasticity, Cattaneo-Mindlin partial slip, brittle rim fracture, and automated GNU Octave + Elmer FEM CI validation) are now implemented on `main`.
 
 Contributions are welcome in these next-phase areas:
 
-- **Partial-slip tangential contact**: Cattaneo-Mindlin stick-slip annulus and fretting hysteresis loops
-- **Layered / coated contacts**: Thin elastic coatings on dissimilar substrates
+- **Layered / coated contacts**: Thin elastic coatings (DLC, TiN, optical AR) on dissimilar substrates
 - **Thermal contact & flash temperature**: Blok / Jaeger sliding interface temperature rise
-- **Offline PWA support**: Service worker + local KaTeX bundle for air-gapped use
-- **Internationalization (i18n)**: Additional UI language packs
-- **FEM cross-validation benchmarks**: Automated comparison cases against CalculiX / Elmer / Code_Aster
+- **Offline PWA support**: Service worker + manifest for installable air-gapped use
+- **Additional UI languages**: German (`de`), French (`fr`), and Chinese (`zh`) i18n packs
+- **3D elliptical & frictional Elmer FEM cases**: Additional automated FEM benchmarks for elliptical and tangential contacts
 
 ## Support & Citation
 

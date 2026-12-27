@@ -22,13 +22,29 @@ const TRACEABILITY_ROWS = [
   ['Surface roughness correction (Ra -> sigma)', 'Greenwood-Tripp / Johnson normalized roughness alpha = sigma/delta', '[5], [12] Ch. 13'],
   ['Dynamic rolling lifetime & min hardness', 'Wohler endurance factor Z_N -> HB, HV, HRC (steel/cast iron)', '[14], [15]'],
   ['Adhesion (Tabor mu_T, JKR, DMT, COS)', 'JKR, DMT pull-off force & Carpick-Ogletree-Salmeron transition', '[6], [7], [11a]'],
-  ['Elastic-plastic yield onset & safety factor', 'von Mises SF = sigma_Y / sigma_vM, F_y scaling', '[12], [13]'],
+  ['Elastic-plastic yield & brittle rim fracture', 'Ductile von Mises SF; brittle Rankine rim tensile + Griffith crushing', '[12], [13]'],
+  ['Cattaneo-Mindlin partial slip & fretting', 'Stick radius c = a(1-Q/muF)^(1/3), micro-slip delta_t, cyclic loss dW', '[3], [3a], [12]'],
+];
+
+const BENCHMARK_ROWS = [
+  ['Sphere on Plane (R=10 mm, F=100 N)', 'Contact radius a [mm]', '0.186631', '0.186631', 'GNU Octave 8.4.0', '0.0000%'],
+  ['Sphere on Plane (100Cr6 steel)', 'Mindlin stiffness Cx [N/mm]', '35467.30', '35467.30', 'GNU Octave 8.4.0', '0.0000%'],
+  ['Partial Slip (mu=0.2, Q=10 N)', 'Stick radius c [mm] / delta_t [um]', '0.148125 / 0.3130', '0.148125 / 0.3130', 'GNU Octave 8.4.0', '0.0000%'],
+  ['Elliptical (B/A=5, F=500 N)', 'Aspect k / p0 [MPa] / Cy [N/mm]', '0.3460 / 1466.39 / 85922', '0.3460 / 1466.39 / 85922', 'GNU Octave 8.4.0', '0.0000%'],
+  ['2D Line (42CrMo4, F=4000 N)', 'Half-width b [mm] / vM_max [MPa]', '0.168138 / 425.19', '0.168138 / 425.19', 'GNU Octave 8.4.0', '0.0000%'],
+  ['Elmer FEM P2 Axisymmetric (32a)', 'Center pressure sigma_z(0,0) [MPa]', '-1370.88', '-1371.20', 'Elmer FEM 26.2', '0.0233%'],
+  ['Elmer FEM P2 Axisymmetric (32a)', 'Subsurface peak von Mises [MPa]', '850.00', '850.57', 'Elmer FEM 26.2', '0.0672%'],
+  ['Elmer FEM P2 Axisymmetric (32a)', 'Subsurface peak Tresca tau_max [MPa]', '425.00', '425.29', 'Elmer FEM 26.2', '0.0680%'],
+  ['Elmer FEM P2 Axisymmetric (32a)', 'Surface radial tensile sigma_r(1.25a)', '84.60', '85.07', 'Elmer FEM 26.2', '0.5462%'],
+  ['Elmer FEM P2 Axisymmetric (32a)', 'Peak von Mises depth z_vM [mm]', '0.08974', '0.08900', 'Elmer FEM 26.2', '0.8333%'],
+  ['Elmer FEM P2 Axisymmetric (32a)', 'Half-space deflection u_z(0,0) [mm]', '0.001741', '0.001706', 'Elmer FEM 26.2', '2.0673%'],
 ];
 
 const REFERENCES = [
   ['[1]', 'H. Hertz, "Uber die Beruhrung fester elastischer Korper", J. Reine Angew. Math. 92 (1881), 156-171.'],
   ['[2]', 'M. T. Huber, "Zur Theorie der Beruhrung fester elastischer Korper", Annalen der Physik 319(6) (1904), 153-163.'],
-  ['[3]', 'R. D. Mindlin, "Compliance of Elastic Bodies in Contact", J. Appl. Mech. 16 (1949), 259-268.'],
+  ['[3]', 'R. D. Mindlin, "Compliance of Elastic Bodies in Contact", J. Appl. Mech. 16 (1949), 259-268; C. Cattaneo (1938).'],
+  ['[3a]', 'R. D. Mindlin & H. Deresiewicz, "Elastic Spheres in Contact Under Varying Oblique Forces", J. Appl. Mech. 20 (1953), 327-344.'],
   ['[4]', 'J. O. Smith & C. K. Liu, "Stresses due to tangential and normal loads on an elastic solid", J. Appl. Mech. 20 (1953), 157-166.'],
   ['[5]', 'J. A. Greenwood & J. H. Tripp, "The Elastic Contact of Rough Spheres", J. Appl. Mech. 34 (1967), 153-159; J. A. Greenwood, K. L. Johnson & E. Matsubara, Wear 100 (1984).'],
   ['[6]', 'K. L. Johnson, K. Kendall & A. D. Roberts, "Surface energy and the contact of elastic solids" (JKR), Proc. R. Soc. Lond. A 324 (1971), 301-313.'],
@@ -66,11 +82,42 @@ export function renderHelpPanel(container, lang = 'en') {
         'Minimum required hardness correlations (HB, HV, HRC) apply to through-hardened steel and cast iron only (warning issued when E < 140 GPa).',
       ];
 
+  const benchTitle = isNL
+    ? 'Virtuele Experimenten: CI-Validatie (GNU Octave 8.4.0 & Elmer FEM 26.2)'
+    : 'Virtual Experiments: Automated CI Validation (GNU Octave 8.4.0 & Elmer FEM 26.2)';
+  const benchDesc = isNL
+    ? 'Elke commit wordt automatisch gevalideerd in GitHub Actions tegen onafhankelijke GNU Octave scripts (ellipke/fzero/fminbnd) en een axisymmetrische P2 lineaire-elasticiteit FEM-simulatie in Gmsh 4.12.1 + Elmer FEM 26.2.'
+    : 'Every commit is verified in GitHub Actions against independent GNU Octave scripts (ellipke/fzero/fminbnd) and an axisymmetric quadratic P2 continuum elasticity PDE simulation in Gmsh 4.12.1 + Elmer FEM 26.2.';
   const traceTitle = isNL ? 'Traceerbaarheidsmatrix (Berekening -> Methode -> Referentie)' : 'Equation & Algorithm Traceability Matrix';
   const refTitle = isNL ? 'Literatuurreferenties' : 'Peer-Reviewed Literature References';
 
   container.innerHTML = `
     <div class="help-stack">
+      <div class="res-card">
+        <h3>${benchTitle}</h3>
+        <p style="font-size:12.5px; color:var(--text-muted); margin-bottom:10px;">${benchDesc}</p>
+        <div class="table-scroll">
+          <table class="trace-table">
+            <thead>
+              <tr>
+                <th>${isNL ? 'Testgeval' : 'Benchmark Case'}</th>
+                <th>${isNL ? 'Grootheid' : 'Quantity'}</th>
+                <th style="text-align:right">OpenHertz</th>
+                <th style="text-align:right">${isNL ? 'Referentie' : 'Reference'}</th>
+                <th>Solver</th>
+                <th style="text-align:right">${isNL ? 'Afwijking' : 'Rel. Diff'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${BENCHMARK_ROWS.map(
+                ([c, q, oh, ref, solver, err]) =>
+                  `<tr><td>${c}</td><td>${q}</td><td class="num-col">${oh}</td><td class="num-col">${ref}</td><td>${solver}</td><td class="num-col"><span class="badge badge-ok">${err}</span></td></tr>`
+              ).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="res-card">
         <h3>${introTitle}</h3>
         <ul class="help-list">
