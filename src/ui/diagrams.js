@@ -61,6 +61,41 @@ export function renderContactDiagram(contactType) {
         <path d="M 110 100 A 36 36 0 0 0 150 100" fill="none" stroke="var(--accent-amber, #b86e18)" stroke-width="3"/>
       `, 'Sphere in Concave Cup (Internal Circular)');
 
+    case 'sphere-cylinder':
+      return wrap(`
+        <line x1="130" y1="5" x2="130" y2="21" stroke="var(--accent-amber, #b86e18)" stroke-width="2.2" marker-end="url(#arrowF)"/>
+        <text x="140" y="17" font-size="11" font-weight="700" fill="var(--accent-amber, #b86e18)">F</text>
+        <circle cx="130" cy="48" r="24" fill="var(--body1-fill, #dbeafe)" stroke="var(--brand-primary, #123a63)" stroke-width="2"/>
+        <text x="130" y="52" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--brand-primary, #123a63)">R₁</text>
+        <rect x="60" y="74" width="140" height="48" rx="12" fill="var(--body2-fill, #ccfbf1)" stroke="var(--brand-teal, #0c7a6b)" stroke-width="2"/>
+        <ellipse cx="60" cy="98" rx="10" ry="24" fill="var(--body2-fill, #ccfbf1)" stroke="var(--brand-teal, #0c7a6b)" stroke-width="2"/>
+        <text x="135" y="102" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--brand-teal, #0c7a6b)">Cylinder R₂</text>
+        <ellipse cx="130" cy="73" rx="14" ry="4" fill="var(--accent-amber, #b86e18)"/>
+      `, 'Sphere on Cylinder (Elliptical)');
+
+    case 'sphere-pipe':
+      return wrap(`
+        <line x1="130" y1="5" x2="130" y2="21" stroke="var(--accent-amber, #b86e18)" stroke-width="2.2" marker-end="url(#arrowF)"/>
+        <text x="140" y="17" font-size="11" font-weight="700" fill="var(--accent-amber, #b86e18)">F</text>
+        <path d="M 48 64 L 212 64 L 212 128 L 48 128 Z" fill="var(--body2-fill, #ccfbf1)" stroke="var(--brand-teal, #0c7a6b)" stroke-width="2"/>
+        <path d="M 62 64 A 68 42 0 0 0 198 64" fill="var(--bg-surface, #ffffff)" stroke="var(--brand-teal, #0c7a6b)" stroke-width="2"/>
+        <circle cx="130" cy="67" r="32" fill="var(--body1-fill, #dbeafe)" stroke="var(--brand-primary, #123a63)" stroke-width="2"/>
+        <text x="130" y="71" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--brand-primary, #123a63)">R₁</text>
+        <text x="166" y="121" font-size="10" font-weight="600" fill="var(--brand-teal, #0c7a6b)">Pipe (−R₂)</text>
+        <ellipse cx="130" cy="99" rx="16" ry="3.5" fill="var(--accent-amber, #b86e18)"/>
+      `, 'Sphere in Concave Pipe (Elliptical)');
+
+    case 'torus-plane':
+      return wrap(`
+        <line x1="130" y1="6" x2="130" y2="24" stroke="var(--accent-amber, #b86e18)" stroke-width="2.2" marker-end="url(#arrowF)"/>
+        <text x="140" y="18" font-size="11" font-weight="700" fill="var(--accent-amber, #b86e18)">F</text>
+        <ellipse cx="130" cy="65" rx="60" ry="34" fill="var(--body1-fill, #dbeafe)" stroke="var(--brand-primary, #123a63)" stroke-width="2"/>
+        <ellipse cx="130" cy="65" rx="28" ry="13" fill="var(--bg-surface, #ffffff)" stroke="var(--brand-primary, #123a63)" stroke-width="1.6"/>
+        <text x="130" y="69" text-anchor="middle" font-size="10" font-weight="600" fill="var(--brand-primary, #123a63)">R₁, R₂</text>
+        <rect x="40" y="99" width="180" height="24" fill="url(#hatch)" stroke="var(--brand-teal, #0c7a6b)" stroke-width="2"/>
+        <line x1="108" y1="99" x2="152" y2="99" stroke="var(--accent-amber, #b86e18)" stroke-width="3.2"/>
+      `, 'Torus / O-Ring on Plane (Elliptical)');
+
     case 'cylinder-plane':
       return wrap(`
         <line x1="130" y1="6" x2="130" y2="26" stroke="var(--accent-amber, #b86e18)" stroke-width="2.2" marker-end="url(#arrowF)"/>

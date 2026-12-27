@@ -66,6 +66,10 @@ mu_ps = 0.2; Q_ps = 10.0;
 c_ps = a1 * (1 - Q_ps / (mu_ps * F))^(1/3);
 dt_ps = (1.5 * mu_ps * F / Cx_1) * (1 - (1 - Q_ps / (mu_ps * F))^(2/3)) * 1000; % um
 
+% --- Case 5: Bidirectional Inverse delta -> F (Target delta = 0.010 mm on Elliptical Case 2) ---
+delta_target_el = 0.010; % mm
+F_inv_el = F_el * (delta_target_el / delta_el)^(1.5);
+
 % Emit JSON for automated comparison with OpenHertz JS
 fid = fopen('verification/octave_results.json', 'w');
 fprintf(fid, '{\n');
@@ -75,7 +79,8 @@ fprintf(fid, '  "elliptical": {"k": %.12f, "a_mm": %.12f, "b_mm": %.12f, "delta_
         k_el, a_el, b_el, delta_el, p0_el, Cz_el, Cx_el, Cy_el);
 fprintf(fid, '  "line": {"b_mm": %.12f, "p0_MPa": %.12f, "vm_MPa": %.12f, "z_vm_mm": %.12f},\n', ...
         b_l, p0_l, vm_l, z_vm_l);
-fprintf(fid, '  "partialSlip": {"stickRadius_mm": %.12f, "deltaT_um": %.12f}\n', c_ps, dt_ps);
+fprintf(fid, '  "partialSlip": {"stickRadius_mm": %.12f, "deltaT_um": %.12f},\n', c_ps, dt_ps);
+fprintf(fid, '  "inverseApproach": {"targetDelta_mm": %.12f, "F_elliptical_N": %.12f}\n', delta_target_el, F_inv_el);
 fprintf(fid, '}\n');
 fclose(fid);
 

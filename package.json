@@ -1,6 +1,6 @@
 {
   "name": "openhertz",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Cross-platform FLOSS Hertzian contact mechanics solver for circular, elliptical, and line contacts.",
   "type": "module",
   "scripts": {

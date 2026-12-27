@@ -323,8 +323,30 @@ export function solveLineContact({
   const intDelta = adaptiveSimpson((f) => calcDeltaForF(f).d, 0, F, 1e-7, 10);
   const energy_mJ = Math.max(0, F * delta - intDelta);
 
-  if (b / Reff > 0.1) {
-    warnings.push(`Half-width ratio b/R = ${(b / Reff).toFixed(3)} > 0.1; small-strain half-space assumption may lose accuracy.`);
+  if (F > 0 && b > 0) {
+    if (d1Ref / b <= 2.5) {
+      warnings.push(`Reference depth D1/b = ${(d1Ref / b).toFixed(2)} <= 2.5: Johnson line compression requires D1/b > 2.5.`);
+    }
+    if (d2Ref / b <= 2.5) {
+      warnings.push(`Reference depth D2/b = ${(d2Ref / b).toFixed(2)} <= 2.5: Johnson line compression requires D2/b > 2.5.`);
+    }
+    if (D1 && D1 > 0 && Number.isFinite(R1) && D1 > Math.abs(R1)) {
+      warnings.push(`Reference depth D1 (${D1.toFixed(2)} mm) exceeds cylinder radius |R1| (${Math.abs(R1).toFixed(2)} mm).`);
+    }
+    if (D2 && D2 > 0 && Number.isFinite(R2) && D2 > Math.abs(R2)) {
+      warnings.push(`Reference depth D2 (${D2.toFixed(2)} mm) exceeds cylinder radius |R2| (${Math.abs(R2).toFixed(2)} mm).`);
+    }
+  }
+
+  const ratio = b / Reff;
+  if (ratio > 1.0) {
+    warnings.push(`Contact half-width exceeds equivalent radius (b/R* = ${ratio.toFixed(3)} > 1.0): Hertzian half-space model is physically invalid.`);
+  } else if (ratio > 0.30) {
+    warnings.push(`Very large contact area (b/R* = ${ratio.toFixed(3)} > 0.30): expected Hertzian error > 20%.`);
+  } else if (ratio > 0.15) {
+    warnings.push(`Large contact area (b/R* = ${ratio.toFixed(3)} > 0.15): expected Hertzian error > 10%.`);
+  } else if (ratio > 0.10) {
+    warnings.push(`Moderately large contact area (b/R* = ${ratio.toFixed(3)} > 0.10): minor curvature error (< 10%).`);
   }
 
   // Subsurface stresses (both bodies)

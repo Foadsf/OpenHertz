@@ -13,7 +13,7 @@
  * - elliptical          (general 3D bodies with R1x, R1y, R2x, R2y, skew angle psi)
  */
 
-import { stressInvariants } from './elliptic.js';
+import { brentRoot, stressInvariants } from './elliptic.js';
 import {
   ellipticalStressNormalized,
   ellipticalSurfaceDisplacement,
@@ -48,6 +48,13 @@ export function resolveGeometry(state) {
       return { kind: 'elliptical', R1x: r1, R1y: r1, R2x: r2, R2y: r2, psiDeg: 0 };
     case 'sphere-cup':
       return { kind: 'elliptical', R1x: r1, R1y: r1, R2x: -Math.abs(r2), R2y: -Math.abs(r2), psiDeg: 0 };
+    case 'sphere-cylinder':
+      return { kind: 'elliptical', R1x: r1, R1y: r1, R2x: r2, R2y: Infinity, psiDeg: 0 };
+    case 'sphere-pipe':
+      return { kind: 'elliptical', R1x: r1, R1y: r1, R2x: -Math.abs(r2), R2y: Infinity, psiDeg: 0 };
+    case 'torus-plane':
+      // Torus / O-ring on flat plane: R1 = minor cross-section radius, R2 = major ring radius
+      return { kind: 'elliptical', R1x: r1, R1y: r2, R2x: Infinity, R2y: Infinity, psiDeg: 0 };
     case 'cylinder-plane':
     case '3':
       return { kind: 'line', R1: r1, R2: Infinity, L };
@@ -79,11 +86,63 @@ export function resolveGeometry(state) {
 }
 
 /**
+ * Bidirectional Force <-> Approach solver (delta -> F).
+ * Given a target total compression delta [mm], returns the exact normal load F [N]:
+ * - 3D circular/elliptical: exact analytical scaling F = F_ref * (delta / delta_ref)^(3/2)
+ * - 2D line contact: Brent's root solver on Johnson's nonlinear delta(F) = targetDelta_mm
+ */
+export function solveForceFromApproach(state, targetDelta_mm) {
+  const target = Number(targetDelta_mm);
+  if (!Number.isFinite(target) || target < 0) return { valid: false, error: 'Target approach delta must be non-negative.' };
+  if (target === 0) return { valid: true, force: 0 };
+
+  const geom = resolveGeometry(state);
+  const probeState = { ...state, loadMode: 'force', force: 100.0, cycles: 0, workOfAdhesion: 0, friction: 0, tangentialForce: 0, Ra1: 0, Ra2: 0 };
+  const ref = calculate(probeState);
+  if (!ref.valid) return { valid: false, error: ref.error };
+
+  if (geom.kind !== 'line') {
+    if (ref.delta <= 0) return { valid: false, error: 'Could not determine reference deflection.' };
+    const F = 100.0 * Math.pow(target / ref.delta, 1.5);
+    return { valid: true, force: F };
+  }
+
+  // 2D line contact: delta(F) is strictly increasing with F; bracket and refine with Brent
+  const evalDelta = (f) => {
+    const r = calculate({ ...probeState, force: f });
+    return r.valid ? r.delta - target : NaN;
+  };
+  let fLow = 1e-6;
+  let fHigh = 100.0 * (target / Math.max(ref.delta, 1e-12));
+  fHigh = Math.max(fHigh * 2.0, 1.0);
+  let iter = 0;
+  while (evalDelta(fHigh) < 0 && iter < 40) {
+    fHigh *= 4.0;
+    iter++;
+  }
+  while (evalDelta(fLow) > 0 && iter < 60) {
+    fLow *= 0.1;
+    iter++;
+  }
+  const fSol = brentRoot(evalDelta, fLow, fHigh, 1e-12, 80);
+  if (!Number.isFinite(fSol) || fSol < 0) {
+    return { valid: false, error: 'Failed to converge normal load F for target line-contact approach.' };
+  }
+  return { valid: true, force: fSol };
+}
+
+/**
  * Main calculation entry point (SI units: mm, N, GPa, MPa, um, J/m^2).
  */
 export function calculate(state) {
   const geom = resolveGeometry(state);
-  const F = Number(state.force ?? 1000);
+  let F = Number(state.force ?? 1000);
+  const loadMode = state.loadMode === 'delta' ? 'delta' : 'force';
+  if (loadMode === 'delta') {
+    const inv = solveForceFromApproach(state, state.targetDelta_mm ?? 0);
+    if (!inv.valid) return inv;
+    F = inv.force;
+  }
   const E1 = Number(state.E1 ?? state.firstElastic ?? 210);
   const nu1 = Number(state.nu1 ?? state.firstPoisson ?? 0.3);
   const sy1 = Number(state.yield1 ?? state.firstYieldStrength ?? 355);
@@ -147,6 +206,9 @@ export function calculate(state) {
 
   // Surface roughness correction
   const roughness = computeRoughnessCorrection(Ra1, Ra2, core.delta);
+  if (roughness.active && geom.kind === 'line' && ((Number.isFinite(geom.R1) && geom.R1 < 0) || (Number.isFinite(geom.R2) && geom.R2 < 0))) {
+    core.warnings.push('Roughness correction is not defined for concave internal line contacts.');
+  }
   if (roughness.active && roughness.outOfRange) {
     core.warnings.push(
       `Surface roughness ratio alpha = sigma/delta = ${roughness.alpha.toFixed(2)} > 1.0 exceeds Greenwood-Tripp model range.`
@@ -190,7 +252,7 @@ export function calculate(state) {
   return {
     ...core,
     geometry: geom,
-    inputs: { F, E1, nu1, sy1, E2, nu2, sy2, mu, tangentialForce, slipDir, Ra1, Ra2, cycles, workOfAdhesion, isBrittle1, isBrittle2 },
+    inputs: { F, loadMode, targetDelta_mm: state.targetDelta_mm ?? null, E1, nu1, sy1, E2, nu2, sy2, mu, tangentialForce, slipDir, Ra1, Ra2, cycles, workOfAdhesion, isBrittle1, isBrittle2 },
     roughness,
     effectiveP0,
     effectiveA,

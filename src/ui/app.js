@@ -49,6 +49,8 @@ const state = {
   plotAxis: 'x',
   contourPlane: 'xz',
   contourField: 'vonMises',
+  contourRes: 'std',
+  loadMode: 'force',
   sweepParam: 'R1',
   matFlagFilter: 'all',
   editingMatId: null,
@@ -186,6 +188,8 @@ function renderPresetBar() {
       if (s.L !== undefined) $('L').value = s.L;
       if (s.psi !== undefined) $('psi').value = s.psi;
       $('force').value = s.force;
+      state.loadMode = 'force';
+      updateLoadModeUI();
       $('friction').value = s.friction ?? 0;
       $('tangentialForce').value = s.tangentialForce ?? 0;
       $('cycles').value = s.cycles ?? 0;
@@ -313,7 +317,7 @@ function applyLanguage(lang) {
   $('tabBtnMaterials').textContent = t(lang, 'tabMaterials');
   $('tabBtnHelp').textContent = t(lang, 'tabHelp');
   $('lblContactType').textContent = t(lang, 'contactType');
-  $('lblNormalLoad').textContent = t(lang, 'normalLoad');
+  updateLoadModeUI();
   $('lblBody1Mat').textContent = t(lang, 'body1Mat');
   $('lblBody2Mat').textContent = t(lang, 'body2Mat');
   $('lblSameMat').textContent = t(lang, 'sameMat');
@@ -333,12 +337,39 @@ function applyLanguage(lang) {
   if (state.activeTab === 'help') renderHelpPanel($('helpContainer'), state.lang);
 }
 
+function updateLoadModeUI() {
+  const isDelta = state.loadMode === 'delta';
+  const u = UNITS[state.unitSystem];
+  $('lblNormalLoad').textContent = isDelta
+    ? state.lang === 'nl'
+      ? 'Indrukking δ'
+      : 'Approach δ'
+    : t(state.lang, 'normalLoad');
+  const tag = $('loadUnitTag');
+  if (tag) {
+    tag.setAttribute('data-unit-kind', isDelta ? 'microLength' : 'force');
+    tag.textContent = isDelta ? u.microLength.label : u.force.label;
+  }
+  const btn = $('btnToggleLoadMode');
+  if (btn) btn.classList.toggle('active', isDelta);
+}
+
 function updateGeometryFieldVisibility() {
   const type = $('contactType').value;
   $('diagramBox').innerHTML = renderContactDiagram(type);
 
   const isEllip = type === 'elliptical';
-  const needsR2 = ['sphere-sphere', 'sphere-cup', 'cylinder-parallel', 'cylinder-groove', 'cylinder-perp', 'cylinder-angled'].includes(type);
+  const needsR2 = [
+    'sphere-sphere',
+    'sphere-cup',
+    'sphere-cylinder',
+    'sphere-pipe',
+    'torus-plane',
+    'cylinder-parallel',
+    'cylinder-groove',
+    'cylinder-perp',
+    'cylinder-angled',
+  ].includes(type);
   const needsL = ['cylinder-plane', 'cylinder-parallel', 'cylinder-groove'].includes(type);
   const needsPsi = type === 'cylinder-angled' || isEllip;
 
@@ -350,8 +381,14 @@ function updateGeometryFieldVisibility() {
   $('ellipticalGeomFields').classList.toggle('hidden', !isEllip);
   $('fieldSlipDir').classList.toggle('hidden', needsL);
 
-  $('labelR2').textContent =
-    type === 'sphere-cup' || type === 'cylinder-groove' ? 'Cup / Groove R₂' : 'Radius R₂';
+  const r2Labels = {
+    'sphere-cup': 'Cup R₂',
+    'cylinder-groove': 'Groove R₂',
+    'sphere-cylinder': 'Cylinder R₂',
+    'sphere-pipe': 'Pipe R₂',
+    'torus-plane': 'Major R₂',
+  };
+  $('labelR2').textContent = r2Labels[type] || 'Radius R₂';
 }
 
 function updateUnitLabels() {
@@ -376,7 +413,7 @@ function convertInputsBetweenUnits(fromSys, toSys) {
   };
 
   for (const id of ['R1', 'R2', 'L', 'D1', 'D2', 'R1x', 'R1y', 'R2x', 'R2y']) convertField(id, 'length', 5);
-  convertField('force', 'force', 5);
+  convertField('force', state.loadMode === 'delta' ? 'microLength' : 'force', 5);
   convertField('tangentialForce', 'force', 5);
   convertField('E1', 'modulus', 4);
   convertField('E2', 'modulus', 4);
@@ -412,7 +449,9 @@ function readInputStateInSI() {
     R1yInf: $('R1yInf').checked,
     R2xInf: $('R2xInf').checked,
     R2yInf: $('R2yInf').checked,
-    force: num('force', 100) * u.force.toSI,
+    loadMode: state.loadMode,
+    force: state.loadMode === 'delta' ? 0 : num('force', 100) * u.force.toSI,
+    targetDelta_mm: state.loadMode === 'delta' ? num('force', 3.5) * u.microLength.toSI : null,
     tangentialForce: num('tangentialForce', 0) * u.force.toSI,
     E1: num('E1', 210) * u.modulus.toSI,
     nu1: num('nu1', 0.3),
@@ -511,8 +550,12 @@ function renderResults(res, elapsedMs) {
       <div class="kpi-sub">A = ${fmt(res.contactArea * areaS, 4)} ${areaU}${res.k ? ` · k = ${res.k.toFixed(3)}` : ''}</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Approach δ &amp; Stiffness</div>
-      <div class="kpi-value">${fmt(res.delta * lenS, 3)} <span class="unit-tag">${lenU}</span>${snap ? deltaBadge(res.Cz, snap.Cz, true) : ''}</div>
+      <div class="kpi-label">${res.inputs.loadMode === 'delta' ? 'Solved Load F &amp; Stiffness' : 'Approach δ &amp; Stiffness'}</div>
+      <div class="kpi-value">${
+        res.inputs.loadMode === 'delta'
+          ? `${fmt(res.inputs.F * fS, 2)} <span class="unit-tag">${fU}</span>`
+          : `${fmt(res.delta * lenS, 3)} <span class="unit-tag">${lenU}</span>`
+      }${snap ? deltaBadge(res.Cz, snap.Cz, true) : ''}</div>
       <div class="kpi-sub">C<sub>z</sub> = ${fmt(res.Cz * stfS, 1)} ${stfU}</div>
     </div>
     <div class="kpi">
@@ -535,6 +578,7 @@ function renderResults(res, elapsedMs) {
       <h3>Geometry, Stiffness &amp; Inverse Sizing</h3>
       <table class="kv-table">
         <tr><td>Contact Mode</td><td>${res.mode.toUpperCase()}</td></tr>
+        ${res.inputs.loadMode === 'delta' ? `<tr><td>Solved Normal Load F</td><td>${fmt(res.inputs.F * fS, 2)} ${fU} (at δ = ${fmt(res.delta * lenS, 3)} ${lenU})</td></tr>` : ''}
         <tr><td>Effective Modulus E*</td><td>${fmt(res.Estar_GPa * u.modulus.fromSI, 2)} ${u.modulus.label}</td></tr>
         <tr><td>Equivalent Radius R*</td><td>${fmt(res.Reff * u.length.fromSI, 3)} ${u.length.label}</td></tr>
         <tr><td>Approach δ<sub>1</sub> / δ<sub>2</sub></td><td>${fmt(res.delta1 * lenS, 2)} / ${fmt(res.delta2 * lenS, 2)} ${lenU}</td></tr>
@@ -602,6 +646,7 @@ function renderActivePlot() {
 
   $('contourFieldSelect').classList.toggle('hidden', state.activePlot !== 'contour');
   $('contourPlaneSelect').classList.toggle('hidden', state.activePlot !== 'contour' || res?.mode === 'line');
+  $('contourResSelect').classList.toggle('hidden', state.activePlot !== 'contour');
   $('sweepParamSelect').classList.toggle('hidden', state.activePlot !== 'sweep');
   $('plotBodySelect').classList.toggle('hidden', state.activePlot === 'fd' || state.activePlot === 'surfdisp' || state.activePlot === 'sweep');
   $('plotAxisSelect').classList.toggle(
@@ -616,13 +661,15 @@ function renderActivePlot() {
     drawZProfilePlot(canvas, state.lastProfile, u);
     probeEl.textContent = 'Hover across the plot to inspect exact stress components at any depth z.';
   } else if (state.activePlot === 'contour') {
+    const resMap = { low: [48, 32], std: [72, 48], high: [120, 80] };
+    const [nx, nz] = resMap[state.contourRes] || [72, 48];
     const t0 = performance.now();
     state.lastContour = computeXZContour(res, {
       bodyIndex: state.plotBody,
       field: state.contourField,
       plane: state.contourPlane,
-      nx: 72,
-      nz: 48,
+      nx,
+      nz,
     });
     const dt = performance.now() - t0;
     drawXZContourPlot(canvas, state.lastContour, u);
@@ -641,11 +688,13 @@ function renderActivePlot() {
     drawSurfaceDisplacementPlot(canvas, state.lastSurfDisp, u);
     probeEl.textContent = `Surface deflection dZ along ${state.plotAxis.toUpperCase()}-axis (center δ = ${fmt(res.delta * u.microLength.fromSI, 3)} ${u.microLength.label}).`;
   } else if (state.activePlot === 'fd') {
-    state.lastFD = computeForceDisplacement(readInputStateInSI(), 40);
+    const fdState = { ...readInputStateInSI(), loadMode: 'force', force: res.inputs.F };
+    state.lastFD = computeForceDisplacement(fdState, 40);
     drawForceDisplacementPlot(canvas, state.lastFD, res, u);
     probeEl.textContent = `F = ${fmt(res.inputs.F * u.force.fromSI, 1)} ${u.force.label}, δ = ${fmt(res.delta * u.microLength.fromSI, 3)} ${u.microLength.label}, U = ${fmt(res.energy_mJ * u.energy.fromSI, 3)} ${u.energy.label}`;
   } else if (state.activePlot === 'sweep') {
-    state.lastSweep = computeParametricSweep(readInputStateInSI(), state.sweepParam, 36);
+    const swState = { ...readInputStateInSI(), loadMode: 'force', force: res.inputs.F };
+    state.lastSweep = computeParametricSweep(swState, state.sweepParam, 36);
     drawParametricSweepPlot(canvas, state.lastSweep, res, u);
     probeEl.textContent = 'Hover across the sweep to inspect Peak Pressure p₀, Safety Factor, and Stiffness Cz trade-offs.';
   }
@@ -689,6 +738,34 @@ function initEventListeners() {
   $('contactType').addEventListener('change', () => {
     updateGeometryFieldVisibility();
     recalculate();
+  });
+
+  // Bidirectional Force <-> Approach (delta -> F) toggle
+  $('btnToggleLoadMode').addEventListener('click', () => {
+    const u = UNITS[state.unitSystem];
+    const r = state.lastResult;
+    if (state.loadMode === 'force') {
+      state.loadMode = 'delta';
+      if (r && r.valid && Number.isFinite(r.delta)) {
+        $('force').value = Number((r.delta * u.microLength.fromSI).toPrecision(5));
+      }
+    } else {
+      state.loadMode = 'force';
+      if (r && r.valid && Number.isFinite(r.inputs?.F)) {
+        $('force').value = Number((r.inputs.F * u.force.fromSI).toPrecision(5));
+      }
+    }
+    updateLoadModeUI();
+    recalculate();
+  });
+
+  // Lubrication regime helper inside Advanced Physics
+  $('lubricationRegime').addEventListener('change', (e) => {
+    const muMap = { boundary: 0.12, mixed: 0.06, 'full-film': 0.02 };
+    if (e.target.value in muMap) {
+      $('friction').value = muMap[e.target.value];
+      recalculate();
+    }
   });
 
   for (const id of ['R1x', 'R1y', 'R2x', 'R2y']) {
@@ -875,6 +952,10 @@ function initEventListeners() {
     state.contourField = e.target.value;
     renderActivePlot();
   });
+  $('contourResSelect').addEventListener('change', (e) => {
+    state.contourRes = e.target.value;
+    renderActivePlot();
+  });
   $('sweepParamSelect').addEventListener('change', (e) => {
     state.sweepParam = e.target.value;
     renderActivePlot();
@@ -975,7 +1056,8 @@ function initEventListeners() {
       R2: String(si.R2),
       L: String(si.L),
       psi: String(si.psi),
-      F: String(si.force),
+      lm: state.loadMode,
+      F: String(state.loadMode === 'delta' ? (si.targetDelta_mm * 1000).toFixed(4) : si.force),
       m1: $('mat1Select').value,
       m2: $('mat2Select').value,
       same: $('sameMaterial').checked ? '1' : '0',
@@ -1041,6 +1123,10 @@ function applyUrlParamsIfPresent() {
   if (!sp.has('type') && !sp.has('F')) return;
   if (sp.has('type')) $('contactType').value = sp.get('type');
   updateGeometryFieldVisibility();
+  if (sp.has('lm') && sp.get('lm') === 'delta') {
+    state.loadMode = 'delta';
+    updateLoadModeUI();
+  }
   for (const [q, id] of [['R1', 'R1'], ['R2', 'R2'], ['L', 'L'], ['psi', 'psi'], ['F', 'force'], ['mu', 'friction'], ['Q', 'tangentialForce']]) {
     if (sp.has(q)) $(id).value = sp.get(q);
   }

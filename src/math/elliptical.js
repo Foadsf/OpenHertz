@@ -811,9 +811,22 @@ export function solveEllipticalContact({
   const energy_mJ = 0.4 * F * delta;
   const { Cx, Cy } = mindlinTangentialStiffness(a, k, E1, nu1, E2, nu2);
 
-  if (a / Rmajor > 0.1 || b / Rminor > 0.1) {
+  const areaRatio = Math.max(a / Rmajor, b / Rminor);
+  if (areaRatio > 1.0) {
     warnings.push(
-      `Contact radius-to-curvature ratio exceeds 0.1 (a/R_maj=${(a / Rmajor).toFixed(3)}, b/R_min=${(b / Rminor).toFixed(3)}); half-space assumption may lose accuracy.`
+      `Contact semi-axis exceeds smallest radius of curvature (max(a/R_maj, b/R_min) = ${areaRatio.toFixed(3)} > 1.0): Hertzian half-space model is physically invalid.`
+    );
+  } else if (areaRatio > 0.30) {
+    warnings.push(
+      `Very large contact area (ratio = ${areaRatio.toFixed(3)} > 0.30): expected Hertzian error > 20%.`
+    );
+  } else if (areaRatio > 0.15) {
+    warnings.push(
+      `Large contact area (ratio = ${areaRatio.toFixed(3)} > 0.15): expected Hertzian error > 10%.`
+    );
+  } else if (areaRatio > 0.10) {
+    warnings.push(
+      `Moderately large contact area (ratio = ${areaRatio.toFixed(3)} > 0.10): minor curvature error (< 10%).`
     );
   }
 

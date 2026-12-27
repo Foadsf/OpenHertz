@@ -20,6 +20,7 @@ import {
   computeSurfaceStressProfile,
   computeXZContour,
   computeZProfile,
+  solveForceFromApproach,
 } from '../src/math/calculator.js';
 
 function assertClose(actual, expected, tol, label = '') {
@@ -421,4 +422,34 @@ test('Inverse sizing, Y-Z elliptical contour plane, and parametric design sweep'
   assert.equal(gXZ.plane, 'xz');
   assert.equal(gYZ.plane, 'yz');
   assert.ok(gXZ.contactHalfWidth > gYZ.contactHalfWidth, 'X-Z half-width a > Y-Z half-width b');
+});
+
+test('Bidirectional Force <-> Approach (delta -> F) solver matches forward solve across circular, elliptical, and 2D line', () => {
+  const cases = [
+    { contactType: 'sphere-plane', R1: 10, force: 250, E1: 210, nu1: 0.3, E2: 210, nu2: 0.3 },
+    { contactType: 'sphere-cylinder', R1: 8, R2: 25, force: 400, E1: 210, nu1: 0.3, E2: 210, nu2: 0.3 },
+    { contactType: 'sphere-pipe', R1: 8, R2: 20, force: 300, E1: 210, nu1: 0.3, E2: 210, nu2: 0.3 },
+    { contactType: 'torus-plane', R1: 3, R2: 30, force: 120, E1: 210, nu1: 0.3, E2: 210, nu2: 0.3 },
+    { contactType: 'cylinder-parallel', R1: 20, R2: 35, L: 20, force: 4000, E1: 210, nu1: 0.29, E2: 210, nu2: 0.29 },
+  ];
+  for (const c of cases) {
+    const fwd = calculate(c);
+    assert.equal(fwd.valid, true, `Forward failed for ${c.contactType}`);
+    const inv = solveForceFromApproach(c, fwd.delta);
+    assert.equal(inv.valid, true, `Inverse failed for ${c.contactType}`);
+    assertClose(inv.force, c.force, 1e-6 * c.force, `delta->F round-trip ${c.contactType}`);
+    const rev = calculate({ ...c, loadMode: 'delta', targetDelta_mm: fwd.delta });
+    assertClose(rev.inputs.F, c.force, 1e-6 * c.force, `calculate(loadMode=delta) ${c.contactType}`);
+  }
+});
+
+test('3-tier contact-area accuracy alerts and line-contact D1/b & D1<=R1 validity bounds', () => {
+  // Large contact area on soft polymer sphere (a/R > 0.30)
+  const soft = calculate({ contactType: 'sphere-plane', R1: 5, force: 500, E1: 0.5, nu1: 0.46, E2: 0.5, nu2: 0.46 });
+  assert.ok(soft.warnings.some((w) => w.includes('> 20%') || w.includes('physically invalid')), 'expected high-area warning');
+
+  // Line contact with invalid reference depth D1 > R1 and D1/b <= 2.5
+  const badDepth = calculate({ contactType: 'cylinder-plane', R1: 10, L: 10, D1: 15, D2: 0.1, force: 4000, E1: 210, nu1: 0.3, E2: 210, nu2: 0.3 });
+  assert.ok(badDepth.warnings.some((w) => w.includes('D1') && w.includes('exceeds')), 'expected D1 > R1 warning');
+  assert.ok(badDepth.warnings.some((w) => w.includes('D2/b')), 'expected D2/b <= 2.5 warning');
 });

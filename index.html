@@ -55,6 +55,9 @@
             <option value="sphere-plane" selected>Sphere on Flat Plane (Circular)</option>
             <option value="sphere-sphere">Sphere on Sphere (Circular)</option>
             <option value="sphere-cup">Sphere in Concave Cup (Internal)</option>
+            <option value="sphere-cylinder">Sphere on Cylinder (Elliptical)</option>
+            <option value="sphere-pipe">Sphere in Concave Pipe (Elliptical)</option>
+            <option value="torus-plane">Torus / O-Ring on Plane (Elliptical)</option>
             <option value="cylinder-plane">Cylinder on Flat Plane (2D Line)</option>
             <option value="cylinder-parallel">Parallel Cylinders (2D Line)</option>
             <option value="cylinder-groove">Cylinder in Concave Groove (Internal)</option>
@@ -70,7 +73,13 @@
             <input id="R1" type="number" step="any" value="10">
           </div>
           <div class="field">
-            <label for="force" data-tip="Applied normal contact load F."><span id="lblNormalLoad">Normal Load F</span><span class="unit-tag" data-unit-kind="force">N</span></label>
+            <label for="force" data-tip="Enter Normal Load F to solve approach δ, or click F ↔ δ to enter target approach δ and solve F.">
+              <span id="lblNormalLoad">Normal Load F</span>
+              <span style="display:inline-flex; align-items:center; gap:5px;">
+                <button id="btnToggleLoadMode" type="button" class="mini-swap" title="Toggle bidirectional Force (F -> δ) vs Target Approach (δ -> F)">F ↔ δ</button>
+                <span class="unit-tag" id="loadUnitTag" data-unit-kind="force">N</span>
+              </span>
+            </label>
             <input id="force" type="number" step="any" min="0" value="100">
           </div>
           <div class="field hidden" id="fieldR2">
@@ -197,8 +206,17 @@
           <span id="advBadge" class="badge badge-ok hidden">0 active</span>
         </summary>
 
-        <div class="adv-subhead">Tangential Friction &amp; Cattaneo-Mindlin Partial Slip</div>
+        <div class="adv-subhead">Tangential Friction, Lubrication &amp; Cattaneo-Mindlin Slip</div>
         <div class="form-grid">
+          <div class="field span-2">
+            <label for="lubricationRegime" data-tip="Optional lubrication regime preset that sets typical friction μ (override μ manually at any time)."><span>Lubrication Regime</span></label>
+            <select id="lubricationRegime">
+              <option value="custom" selected>Manual Friction μ (Dry / Custom)</option>
+              <option value="boundary">Boundary Lubrication (μ = 0.12)</option>
+              <option value="mixed">Mixed Lubrication (μ = 0.06)</option>
+              <option value="full-film">Full-Film EHL (μ = 0.02)</option>
+            </select>
+          </div>
           <div class="field">
             <label for="friction" data-tip="Sliding friction coefficient μ for full-slip stresses and Cattaneo-Mindlin limit Q_max = μ·F."><span>Friction μ</span></label>
             <input id="friction" type="number" step="0.05" min="0" max="1" value="0">
@@ -298,6 +316,11 @@
               <option value="txz">Orthogonal Shear</option>
               <option value="sx">Lateral Stress</option>
               <option value="sz">Normal Stress</option>
+            </select>
+            <select id="contourResSelect" class="hidden" aria-label="Contour Resolution">
+              <option value="low">Low (48×32)</option>
+              <option value="std" selected>Std (72×48)</option>
+              <option value="high">High (120×80)</option>
             </select>
             <select id="sweepParamSelect" class="hidden" aria-label="Sweep Parameter">
               <option value="R1">Sweep Radius R₁</option>

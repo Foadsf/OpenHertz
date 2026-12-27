@@ -11,10 +11,11 @@ Try it live at **[foadsf.github.io/OpenHertz](https://foadsf.github.io/OpenHertz
 
 ## Capabilities
 
-### Contact Geometries
+### Contact Geometries (12 Built-In Types)
 - **Circular contacts**: Sphere on Flat Plane, Sphere on Sphere, Sphere in Concave Cup (internal)
 - **2D Line contacts**: Cylinder on Flat Plane, Parallel Cylinders, Cylinder in Concave Groove (internal)
-- **3D Elliptical contacts**: Perpendicular Cylinders ($90^\circ$), Crossed Cylinders at arbitrary skew angle $\psi$, and General 3D Elliptical Contact ($R_{1x}, R_{1y}, R_{2x}, R_{2y}, \psi$ with flat-plane $\infty$ toggles and negative concave radii)
+- **3D Elliptical contacts**: Sphere on Cylinder, Sphere in Concave Pipe, Torus / O-Ring on Plane, Perpendicular Cylinders ($90^\circ$), Crossed Cylinders at arbitrary skew angle $\psi$, and General 3D Elliptical Contact ($R_{1x}, R_{1y}, R_{2x}, R_{2y}, \psi$ with flat-plane $\infty$ toggles and negative concave radii)
+- **Bidirectional `F ↔ δ` Loading**: Solve either Normal Load $F \to \delta$ or Target Approach $\delta \to F$ (exact analytical scaling for 3D elliptical, Brent root-finding for nonlinear 2D Johnson line contacts)
 
 ### Physics & Numerical Solvers
 - **Exact Elliptical Geometry**: Greenwood (2018) formulation using Carlson symmetric elliptic integrals ($R_F, R_D$) solved via Brent's method to machine precision (`< 1e-12`).
@@ -36,7 +37,7 @@ Try it live at **[foadsf.github.io/OpenHertz](https://foadsf.github.io/OpenHertz
 - **Offline Native Browser LaTeX Equations**: Self-hosted KaTeX (`vendor/katex/`) renders all Hertz, Mindlin, Cattaneo-Mindlin partial-slip, brittle rim fracture, roughness, and adhesion equations 100% offline with zero CDN dependency
 - **6 Interactive High-DPI Canvas Plots (with PNG & CSV Data Export)**:
   - 1D Z-axis subsurface stress depth profile ($\sigma_x, \sigma_y, \sigma_z, \tau_{\max}, \sigma_{\text{vM}}$) with hover crosshair readout
-  - 2D $X$-$Z$ and $Y$-$Z$ subsurface stress contour heatmaps with marching-squares iso-stress lines, perceptual colormap, live cursor stress probe, and peak marker
+  - 2D $X$-$Z$ and $Y$-$Z$ subsurface stress contour heatmaps with selectable resolution (`Low` / `Std` / `High`), marching-squares iso-stress lines, perceptual colormap, live cursor stress probe, and peak marker
   - 1D Surface stress distribution along $X$ or $Y$ axis at $z = 0$ (compressive core + rim tensile peaks)
   - 1D Surface vertical displacement profile $dZ(x)$ / $dZ(y)$ inside and outside the contact zone
   - Force-displacement $F(\delta)$ curve with elastic strain energy shading

@@ -50,6 +50,23 @@ if (fs.existsSync('verification/octave_results.json')) {
   check('Line p0 [MPa]', rLine.p0, oct.line.p0_MPa, 1e-6);
   check('Line vM_max [MPa]', rLine.body1.vm, oct.line.vm_MPa, 1e-5);
   check('Line z_vM [mm]', rLine.body1.zVm, oct.line.z_vm_mm, 1e-4);
+
+  if (oct.inverseApproach) {
+    const rInv = calculate({
+      contactType: 'elliptical',
+      R1x: 10,
+      R1y: 50,
+      R2xInf: true,
+      R2yInf: true,
+      loadMode: 'delta',
+      targetDelta_mm: oct.inverseApproach.targetDelta_mm,
+      E1: 210,
+      nu1: 0.30,
+      E2: 210,
+      nu2: 0.30,
+    });
+    check('Inverse delta->F (ellip 10um) [N]', rInv.inputs.F, oct.inverseApproach.F_elliptical_N, 1e-6);
+  }
 }
 
 // 2. Elmer FEM Axisymmetric Elastic Half-Space Comparison
