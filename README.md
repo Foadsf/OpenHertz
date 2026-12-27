@@ -1,88 +1,107 @@
 # OpenHertz
 
-OpenHertz is a Free, Libre, and Open Source Software (FLOSS) for Hertzian contact calculations. The software can be used to calculate contact area, deformation, maximum contact pressure, maximum von Mises and shear stresses, and their location between spheres, cylinders, and flat surfaces. The software is named after [Heinrich Rudolf Hertz (1857-1894)](https://en.wikipedia.org/wiki/Heinrich_Hertz), to honor his pioneer work in the field of contact mechanics and tribology. I have written more about the software [here on Reddit](https://www.reddit.com/r/MechanicalEngineering/comments/m0r66y/introducing_openhertz_opensource_hertzian_contact/?utm_source=share&utm_medium=web2x&context=3).
+**OpenHertz** is a cross-platform Free, Libre, and Open Source Software (FLOSS) web application and ES6 JavaScript library for Hertzian contact mechanics and tribology. It runs 100% client-side in any modern desktop or mobile browser with zero installation or server backend, and is named after [Heinrich Rudolf Hertz (1857-1894)](https://en.wikipedia.org/wiki/Heinrich_Hertz) to honor his pioneering work in contact mechanics.
 
-## Instructions
+Try it live at **[foadsf.github.io/OpenHertz](https://foadsf.github.io/OpenHertz/)**.
 
-The [OpenHertz webapp](https://foadsf.github.io/OpenHertz/) has been designed to be trivial to most of the users in the field. Basically:
+---
 
-<!-- ## Installation
+## Capabilities
 
-- No installation is required. Just go to [the website](https://foadsf.github.io/OpenHertz/) and start using it.
+### Contact Geometries
+- **Circular contacts**: Sphere on Flat Plane, Sphere on Sphere, Sphere in Concave Cup (internal)
+- **2D Line contacts**: Cylinder on Flat Plane, Parallel Cylinders, Cylinder in Concave Groove (internal)
+- **3D Elliptical contacts**: Perpendicular Cylinders ($90^\circ$), Crossed Cylinders at arbitrary skew angle $\psi$, and General 3D Elliptical Contact ($R_{1x}, R_{1y}, R_{2x}, R_{2y}, \psi$ with flat-plane $\infty$ toggles and negative concave radii)
 
-- But if you want to use it locally, download this repository in ZIP format and unarchive it somewhere on your computer.
+### Physics & Numerical Solvers
+- **Exact Elliptical Geometry**: Greenwood (2018) formulation using Carlson symmetric elliptic integrals ($R_F, R_D$) solved via Brent's method to machine precision (`< 1e-12`).
+- **Stiffness & Energy**: Local normal stiffness $C_z = \mathrm{d}F/\mathrm{d}\delta$, Mindlin (1949) no-slip tangential stiffnesses $C_x, C_y$ (circular and elliptical via AGM complete elliptic integrals $K, E$), Johnson finite-depth line compression ($D_1, D_2$), and elastic strain energy $U$.
+- **Exact Subsurface Stress Fields (Body 1 & Body 2)**:
+  - Singularity-free Carlson $R_D$ Z-axis stresses for arbitrary aspect ratio $k = b/a \in (0, 1]$ and Poisson's ratio $\nu \in [0, 0.5)$
+  - Exact 2D line normal + full-slip tangential stress tensor (Smith & Liu 1953)
+  - Exact 3D circular normal + full-slip tangential stress tensor (Huber 1904 / Hamilton 1983) and elliptical surface rim tensile stresses at $(a, 0)$ and $(0, b)$
+  - Rolling-contact orthogonal shear stresses $\tau_{zx}, \tau_{zy}$ and peak-to-peak alternating range $2\tau_{\text{orth}}$
+- **Tribology & Beyond-Hertz Extensions**:
+  - **Surface Roughness**: Greenwood-Tripp / Johnson normalized roughness parameter $\alpha = \sigma/\delta$ correction and validity alerts
+  - **Rolling Lifetime & Minimum Hardness**: Wöhler endurance derating $Z_N$ and minimum required hardness in Brinell (HB), Vickers (HV), and Rockwell C (HRC)
+  - **Adhesion**: Tabor parameter $\mu_T$, JKR, DMT, and Carpick-Ogletree-Salmeron pull-off forces and zero-load JKR contact radius
+  - **Elastic-Plastic Onset**: von Mises yield safety factor per body, critical yield load $F_y$, and regime classification
 
-<!-- ![Download the zip](pics/download.png) -->
-<!-- <pre>
-<p align="center">
-  <img src="pics/download.png" width="350" title="Download the zip">
-</p>
-</pre> -->
+### Interactive UI/UX & Engineering Tools
+- **Native Browser LaTeX Equations**: Live formula sheet rendered natively via KaTeX (no static equation images)
+- **Interactive High-DPI Canvas Plots**:
+  - 1D Z-axis subsurface stress depth profile ($\sigma_x, \sigma_y, \sigma_z, \tau_{\max}, \sigma_{\text{vM}}$) with hover crosshair readout
+  - 2D $X$-$Z$ subsurface stress contour heatmap with perceptual colormap, live cursor stress probe, and peak marker
+  - Force-displacement $F(\delta)$ curve with elastic strain energy shading
+- **SI & Imperial Units**: Instant bidirectional conversion (`mm`/`in`, `N`/`lbf`, `GPa`/`ksi`, `MPa`/`psi`, `N/mm`/`lbf/in`, `mJ`/`in·lbf`, `µm`/`µin`)
+- **Material Library**: 23 built-in industrial steels, stainless steels, titanium/aluminum alloys, ceramics, glass, carbide, and PEEK + custom user materials saved in `localStorage` and CSV export
+- **Export**: One-click JSON, CSV, and PNG plot export; responsive light/dark desktop and mobile layout
 
-<!-- ## Instructions
+---
 
-- run the `index.html` file -->
+## Project Structure
 
-- Choose the type of contact:
+```text
+OpenHertz/
+├── index.html                  # Main single-page web application
+├── package.json                # Zero-dependency ES module test runner
+├── src/
+│   ├── math/
+│   │   ├── elliptic.js         # Carlson RF/RD, AGM K/E, Brent root/max, 3D stress invariants
+│   │   ├── elliptical.js       # 3D circular & elliptical Hertz, Mindlin Cx/Cy, Hamilton/Sackfield-Hills
+│   │   ├── line.js             # 2D line contact, Johnson compression, Smith-Liu full slip
+│   │   ├── extensions.js       # Roughness, hardness/lifetime, JKR/DMT adhesion, plasticity, SI/Imperial
+│   │   ├── materials.js        # Built-in material database + CSV helpers
+│   │   └── calculator.js       # Unified calculation facade & 1D/2D field generators
+│   ├── ui/
+│   │   ├── app.js              # Interactive UI controller, state, exports
+│   │   ├── plots.js            # High-DPI Canvas 1D/2D/F-delta plotters
+│   │   ├── equations.js        # Live KaTeX LaTeX renderer
+│   │   └── diagrams.js         # Parametric inline SVG contact schematics
+│   └── styles/
+│       └── main.css            # Responsive light/dark stylesheet
+├── calculations/               # GNU Octave & wxMaxima reference derivations (Green 2005)
+└── tests/
+    └── calculator.test.js      # Automated unit tests & performance benchmarks
+```
 
-  - Sphere-Plane (R)
-  - Sphere-Sphere (R<sub>1</sub>-R<sub>2</sub>)
-  - Cylinder-Plane (R)
-  - Cylinder-Cylinder (R<sub>1</sub>-R<sub>2</sub>)
+---
 
-- If the “Cylinder-Cylinder” option is selected, then the relative orientation of the cylinders needs to be determined:
-  - Parallel
-  - Perpendicular
-    <!-- * Angled (α) -->
+## Local Development & Verification
 
-- Next, depending on the option selected on the first step, one or two radii should be determined
-<!-- - If the two sides of the contact are different materials or the same will be determined next. -->
-- Mechanical properties of the material(s) will be given to the software after that. Young elastic modulus (E), Poisson ratio (ν), and Yield strength (σ<sub>Y</sub>) will be given.
-- After all, the software will report the results automatically
+No build step or external packages are required.
 
-<!-- ## FAQ: -->
+```bash
+# Run the automated physics unit tests and performance benchmarks (Node >= 18)
+npm test
 
-<!-- - Why not supporting the imperial system of units? Please grow up, US! -->
-<!-- - Why not have a graphical user interface (GUI)? Who knows, maybe in the future it will be added -->
-<!-- - Why writing a software in PowerShell? It seems like the only scripting language included in all the Windows corporate machines that the potential audience of this software use. -->
+# Serve the web application locally
+npm run serve
+# Open http://localhost:8080
+```
+
+---
 
 ## Contribution
 
-If you are interested, these are the areas I need the most help:
+The original roadmap items (SI/Imperial units, modular JS/CSS architecture, mobile responsiveness, hover tooltips, elliptical contact, perpendicular/angled cylinders, internal cups/grooves, native LaTeX equations, adhesion, and plasticity) are now implemented on `main`.
 
-- I need to add Imperial system of units
-- I know nothing about frontend development (i.e., HTML, JavaScript, CSS), or programing for that matter. My code is a text book example of spaghetti code. Please help me reformat it and make it more maintainable.
-  - the CSS and JavaScript parts should be modularized
-  - the web app must be mobile friendly
-  - proper hints should be displayed when hovering mouse over different areas
-- I need to add other contact types:
+Contributions are welcome in these next-phase areas:
 
-  - elliptical
-  - perpendicular cylinders (only shear stresses need to be added)
-  - sphere in a cup (already works with negative radii)
-  - cylinder in a cylindrical groove (already works with negative radii)
+- **Partial-slip tangential contact**: Cattaneo-Mindlin stick-slip annulus and fretting hysteresis loops
+- **Layered / coated contacts**: Thin elastic coatings on dissimilar substrates
+- **Thermal contact & flash temperature**: Blok / Jaeger sliding interface temperature rise
+- **Offline PWA support**: Service worker + local KaTeX bundle for air-gapped use
+- **Internationalization (i18n)**: Additional UI language packs
+- **FEM cross-validation benchmarks**: Automated comparison cases against CalculiX / Elmer / Code_Aster
 
-## Support
+## Support & Citation
 
-If you can't contribute by code but you want to support the project, here are the things you can do, ordered from the easiest:
+- Star this repository and share it with engineers, researchers, and students
+- Developed following research published in [Rapid Prototyping Journal (2019)](https://www.emerald.com/insight/content/doi/10.1108/rpj-06-2019-0171/full/html)
+- Report bugs or propose features by [opening an issue](https://github.com/Foadsf/OpenHertz/issues)
+- Sponsor open-source development via [GitHub Sponsors](https://github.com/sponsors/Foadsf)
 
-- Star this repository on the upper right corner of this page ☝
-- Introduce this tool to your friends, colleagues, students, grandmas 😎, ...
-- Put the link to this repo on your website, blog, social media ... spread the word
-- Follow me on Twitter ![Twitter Follow](https://img.shields.io/twitter/follow/fsfarimani?label=Follow&style=social), or endorse me on LinkedIn [![LinkedIn](https://i.stack.imgur.com/gVE0j.png) LinkedIn](https://www.linkedin.com/in/fsfarimani/)
-- I developed this toll following my research [here](https://www.emerald.com/insight/content/doi/10.1108/rpj-06-2019-0171/full/html). If you find it useful, feel free to cite me. 😉
+## License
 
-- If you do really use tool for profit you can [sponsor me up there](https://github.com/sponsors/Foadsf) 👆 as well, most probably I will pay most of it back to the FLOSS community again.
-
-## Contact
-
-The preferred way of contacting me regarding this project is to [open a new issue](https://github.com/Foadsf/OpenHertz/issues). But you can always [Tweet me](https://twitter.com/fsfarimani) as well.
-
-<!-- ## Glossary
-
-### Hardness
-
-- Brinell - HB
-- Rockwell C - HRC
-- Rockwell B - HRB
-- Vickers - HV -->
+MIT License. See [LICENSE](LICENSE).

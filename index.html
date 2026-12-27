@@ -1,510 +1,294 @@
-<!DOCTYPE HTML>
-<html lang="en-US">
-
+<!DOCTYPE html>
+<html lang="en">
 <head>
-    <title>OpenHertz (𝛽)</title>
-    <meta charset="UTF-8" />
-    <link rel="icon" type="image/jpg" href="pics/favicon.jpg" />
-    <link rel="stylesheet" href="styles.css">
-    <!-- <script type="text/javascript" src="scripts.js"></script> -->
-
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OpenHertz - Open-Source Hertzian Contact Mechanics Calculator</title>
+  <meta name="description" content="Cross-platform FLOSS Hertzian contact mechanics solver for circular, elliptical, and line contacts with Mindlin tangential stiffness, full-slip subsurface stress contours, rolling fatigue, adhesion, and native LaTeX equations.">
+  <link rel="icon" type="image/jpeg" href="pics/favicon.jpg">
+  <link rel="stylesheet" href="src/styles/main.css">
+  <!-- Native browser LaTeX rendering via KaTeX -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css" crossorigin="anonymous">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.js" crossorigin="anonymous"></script>
 </head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark">OH</div>
+        <div>
+          <h1>OpenHertz</h1>
+          <p>FLOSS Hertzian Contact Mechanics · Circular, Elliptical &amp; Line Contacts</p>
+        </div>
+      </div>
+      <div class="topbar-controls">
+        <span id="perfPill" class="perf-pill" title="Exact numerical solver runtime">Solved in 0.00 ms</span>
+        <div class="segmented" role="group" aria-label="Unit System">
+          <button id="btnUnitSI" type="button" class="active">SI (mm, N, MPa)</button>
+          <button id="btnUnitImp" type="button">Imperial (in, lbf, psi)</button>
+        </div>
+        <button id="btnTheme" type="button" class="btn">Dark Theme</button>
+        <a class="btn" href="https://github.com/Foadsf/OpenHertz" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </header>
 
-<body onload="updateResults()">
+  <main class="workspace">
+    <!-- LEFT COLUMN: INPUTS -->
+    <aside class="panel stack" id="inputsForm">
+      <div>
+        <h2 class="section-title">1. Contact Geometry</h2>
+        <div id="diagramBox" class="diagram-box"></div>
+        <div class="field">
+          <label for="contactType" data-tip="Select the contacting geometry. Concave cups/grooves and general 3D elliptical contacts with arbitrary skew angle are fully supported.">Contact Type</label>
+          <select id="contactType">
+            <option value="sphere-plane" selected>Sphere on Flat Plane (Circular)</option>
+            <option value="sphere-sphere">Sphere on Sphere (Circular)</option>
+            <option value="sphere-cup">Sphere in Concave Cup (Internal Circular)</option>
+            <option value="cylinder-plane">Cylinder on Flat Plane (2D Line)</option>
+            <option value="cylinder-parallel">Parallel Cylinders (2D Line)</option>
+            <option value="cylinder-groove">Cylinder in Concave Groove (Internal Line)</option>
+            <option value="cylinder-perp">Perpendicular Cylinders (90° Elliptical)</option>
+            <option value="cylinder-angled">Crossed Cylinders at Angle ψ (Elliptical)</option>
+            <option value="elliptical">General 3D Elliptical (R₁ₓ, R₁ᵧ, R₂ₓ, R₂ᵧ, ψ)</option>
+          </select>
+        </div>
+      </div>
 
-    <h1>OpenHertz</h1>
-    <p>
-        Welcome to OpenHertz v 0.0.6 a Free Hertzian contact calculator.
-        If there are any issues please report them on <a href="https://github.com/Foadsf/OpenHertz" target="_blank"
-            rel="noopener noreferrer">the GitHub
-            repository</a>.
-    </p>
-    <form>
-        <fieldset>
-            <legend>Geometry</legend>
+      <!-- Standard preset geometry fields -->
+      <div id="simpleGeomFields" class="form-grid">
+        <div class="field">
+          <label for="R1" data-tip="Radius of curvature of Body 1."><span>Body 1 Radius R₁</span><span class="unit-tag" data-unit-kind="length">mm</span></label>
+          <input id="R1" type="number" step="any" value="10">
+        </div>
+        <div class="field hidden" id="fieldR2">
+          <label for="R2" data-tip="Radius of curvature of Body 2 (automatically treated as negative concave for cup/groove modes)."><span id="labelR2">Body 2 Radius R₂</span><span class="unit-tag" data-unit-kind="length">mm</span></label>
+          <input id="R2" type="number" step="any" value="20">
+        </div>
+        <div class="field hidden" id="fieldL">
+          <label for="L" data-tip="Effective axial contact length for 2D cylindrical line contacts."><span>Contact Length L</span><span class="unit-tag" data-unit-kind="length">mm</span></label>
+          <input id="L" type="number" step="any" value="30">
+        </div>
+      </div>
 
+      <!-- Line contact optional compression reference depths -->
+      <div id="lineDepthFields" class="form-grid hidden">
+        <div class="field">
+          <label for="D1" data-tip="Reference distance in Body 1 for Johnson finite-depth line compression (leave blank for default D₁ = R₁)."><span>Ref. Depth D₁ (opt.)</span><span class="unit-tag" data-unit-kind="length">mm</span></label>
+          <input id="D1" type="number" step="any" placeholder="auto (R₁)">
+        </div>
+        <div class="field">
+          <label for="D2" data-tip="Reference distance in Body 2 for Johnson finite-depth line compression (leave blank for default D₂ = R₂)."><span>Ref. Depth D₂ (opt.)</span><span class="unit-tag" data-unit-kind="length">mm</span></label>
+          <input id="D2" type="number" step="any" placeholder="auto (R₂)">
+        </div>
+      </div>
 
-            <style type="text/css">
-                .tg {
-                    border-collapse: collapse;
-                    border-spacing: 0;
-                }
+      <!-- General elliptical curvature fields -->
+      <div id="ellipticalGeomFields" class="form-grid hidden">
+        <div class="field">
+          <label for="R1x" data-tip="Body 1 principal radius in X-plane (negative = concave)."><span>R₁ₓ</span><span class="unit-tag" data-unit-kind="length">mm</span></label>
+          <div class="input-row">
+            <input id="R1x" type="number" step="any" value="10">
+            <label class="inf-toggle"><input id="R1xInf" type="checkbox">∞</label>
+          </div>
+        </div>
+        <div class="field">
+          <label for="R1y" data-tip="Body 1 principal radius in Y-plane (negative = concave)."><span>R₁ᵧ</span><span class="unit-tag" data-unit-kind="length">mm</span></label>
+          <div class="input-row">
+            <input id="R1y" type="number" step="any" value="25">
+            <label class="inf-toggle"><input id="R1yInf" type="checkbox">∞</label>
+          </div>
+        </div>
+        <div class="field">
+          <label for="R2x" data-tip="Body 2 principal radius in X-plane (check ∞ for flat plane)."><span>R₂ₓ</span><span class="unit-tag" data-unit-kind="length">mm</span></label>
+          <div class="input-row">
+            <input id="R2x" type="number" step="any" value="50" disabled>
+            <label class="inf-toggle"><input id="R2xInf" type="checkbox" checked>∞</label>
+          </div>
+        </div>
+        <div class="field">
+          <label for="R2y" data-tip="Body 2 principal radius in Y-plane (check ∞ for flat plane)."><span>R₂ᵧ</span><span class="unit-tag" data-unit-kind="length">mm</span></label>
+          <div class="input-row">
+            <input id="R2y" type="number" step="any" value="50" disabled>
+            <label class="inf-toggle"><input id="R2yInf" type="checkbox" checked>∞</label>
+          </div>
+        </div>
+      </div>
 
-                .tg td {
-                    border-color: black;
-                    border-style: solid;
-                    border-width: 1px;
-                    font-family: Arial, sans-serif;
-                    font-size: 14px;
-                    overflow: hidden;
-                    padding: 10px 5px;
-                    word-break: normal;
-                }
+      <div class="form-grid">
+        <div class="field">
+          <label for="force" data-tip="Applied normal contact load F."><span>Normal Load F</span><span class="unit-tag" data-unit-kind="force">N</span></label>
+          <input id="force" type="number" step="any" min="0" value="1000">
+        </div>
+        <div class="field hidden" id="fieldPsi">
+          <label for="psi" data-tip="Skew angle between principal curvature planes of Body 1 and Body 2 (0° = aligned, 90° = crossed)."><span>Skew Angle ψ</span><span class="unit-tag">deg</span></label>
+          <input id="psi" type="number" step="any" value="45">
+        </div>
+      </div>
 
-                .tg th {
-                    border-color: black;
-                    border-style: solid;
-                    border-width: 1px;
-                    font-family: Arial, sans-serif;
-                    font-size: 14px;
-                    font-weight: normal;
-                    overflow: hidden;
-                    padding: 10px 5px;
-                    word-break: normal;
-                }
+      <!-- Materials -->
+      <div>
+        <h2 class="section-title">2. Materials</h2>
+        <div class="field" style="margin-bottom: 8px;">
+          <label for="mat1Select">Body 1 Material</label>
+          <select id="mat1Select"></select>
+        </div>
+        <div class="form-grid" style="margin-bottom: 8px;">
+          <div class="field">
+            <label for="E1" data-tip="Young's elastic modulus of Body 1."><span>Modulus E₁</span><span class="unit-tag" data-unit-kind="modulus">GPa</span></label>
+            <input id="E1" type="number" step="any" value="210">
+          </div>
+          <div class="field">
+            <label for="nu1" data-tip="Poisson's ratio of Body 1 (0 <= ν < 0.5)."><span>Poisson ν₁</span><span class="unit-tag">-</span></label>
+            <input id="nu1" type="number" step="0.01" min="0" max="0.499" value="0.30">
+          </div>
+          <div class="field span-2">
+            <label for="yield1" data-tip="Yield strength of Body 1 (used for von Mises safety factor and elastic-plastic regime check)."><span>Yield Strength σ_y₁</span><span class="unit-tag" data-unit-kind="stress">MPa</span></label>
+            <input id="yield1" type="number" step="any" value="355">
+          </div>
+        </div>
 
-                .tg .tg-zv4m {
-                    border-color: #ffffff;
-                    text-align: left;
-                    vertical-align: top;
-                    min-width: 350px;
-                    width: 400px;
-                }
+        <label class="checkbox-row">
+          <input id="sameMaterial" type="checkbox" checked>
+          <span>Body 2 uses the same material as Body 1</span>
+        </label>
 
-                .tg .tg-8jgo {
-                    border-color: #ffffff;
-                    text-align: center;
-                    vertical-align: top
-                }
-            </style>
-            <table class="tg" style="width:100%">
-                <thead>
-                    <tr>
-                        <th class="tg-zv4m">
-                            <p>
-                                <label>Contact type</label>
-                                <!-- <select id="contactTypeList" onchange="document.getElementById('contactType').src = this.value"> -->
-                                <select id="contactTypeList" value="1" onchange="contactTypeFun(this.value)">
-                                    <!-- <option value="pics/SpherePlane.PNG">Sphere - Plane</option>
-                                <option value="pics/SphereSphere.PNG">Sphere - Sphere</option>
-                                <option value="pics/CylinderPlane.PNG">Cylinder - Plane</option> -->
-                                    <option value="1">Sphere - Plane</option>
-                                    <option value="2">Sphere - Sphere</option>
-                                    <option value="3">Cylinder - Plane</option>
-                                    <option value="4">Cylinder - Cylinder</option>
-                                    <option value="5">Elliptical</option>
-                                </select>
-                            </p>
-                            <p id="orientationList" style="display: none">
-                                <label>Orientation</label>
-                                <!-- <select onchange="document.getElementById('contactType').src = this.value"> -->
-                                <select id="OrientationSelector" onchange="orientationFun(this.value)">
-                                    <!-- <option value="pics/CylinderCylinderPerpendicular.PNG">Perpendicular</option>
-                                <option value="pics/CylinderCylinderParallel.PNG">Parallel</option> -->
-                                    <option value="1">Perpendicular</option>
-                                    <option value="2">Parallel</option>
-                                    <!-- <option>Angled</option> -->
-                                </select>
-                            </p>
-                        </th>
-                        <th class="tg-8jgo" rowspan="2">
-                            <p style="text-align:center;">
-                                <!-- <img src="pics/SpherePlane.PNG" alt="Contact type" height="200"> -->
-                                <img id="contactType" src="pics/SpherePlane.PNG" alt="Contact type" height="200">
-                            </p>
-                        </th>
-                    </tr>
-                    <tr>
-                        <td class="tg-zv4m">
-                            <p>
-                                <label>First radius <b>R<sub>1</sub></b> (mm)</label>
-                                <input title="Please enter a positive number" id="firstRadius" type="number"
-                                    pattern="[0-9]+([\.,][0-9]+)?" step="0.01" min="0" value="10.00"
-                                    onchange="updateResults()">
-                            </p>
-                            <p id="secondRadius" style="display: none">
-                                <label>Second radius <b>R<sub>2</sub></b> (mm)</label>
-                                <input title="Please enter a number" id="secondRadiusValue" type="number"
-                                    pattern="-?[0-9]+([\.,][0-9]+)?" step="0.01" value="20.00"
-                                    onchange="updateResults()">
-                            </p>
-                            <p id="cylinderLength" style="display: none">
-                                <label>Cylinder's length <b>L</b> (mm)</label>
-                                <input title="Please enter a positive number" id="cylinderLengthValue" type="number"
-                                    pattern="[0-9]+([\.,][0-9]+)?" step="0.01" min="0" value="30.00"
-                                    onchange="updateResults()">
-                            </p>
+        <div class="field" style="margin-bottom: 8px;">
+          <label for="mat2Select">Body 2 Material</label>
+          <select id="mat2Select"></select>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="E2"><span>Modulus E₂</span><span class="unit-tag" data-unit-kind="modulus">GPa</span></label>
+            <input id="E2" type="number" step="any" value="210">
+          </div>
+          <div class="field">
+            <label for="nu2"><span>Poisson ν₂</span><span class="unit-tag">-</span></label>
+            <input id="nu2" type="number" step="0.01" min="0" max="0.499" value="0.30">
+          </div>
+          <div class="field span-2">
+            <label for="yield2"><span>Yield Strength σ_y₂</span><span class="unit-tag" data-unit-kind="stress">MPa</span></label>
+            <input id="yield2" type="number" step="any" value="355">
+          </div>
+        </div>
+      </div>
 
-                        </td>
-                    </tr>
-                </thead>
-            </table>
+      <!-- Optional Engineering Extensions -->
+      <details class="accordion">
+        <summary>3. Tangential Load / Full Slip (Friction μ)</summary>
+        <div class="form-grid">
+          <div class="field">
+            <label for="friction" data-tip="Coefficient of sliding friction μ for full-slip tangential traction q = μ·p (0 = frictionless normal contact)."><span>Friction μ</span><span class="unit-tag">-</span></label>
+            <input id="friction" type="number" step="0.05" min="0" max="1" value="0">
+          </div>
+          <div class="field" id="fieldSlipDir">
+            <label for="slipDir" data-tip="Sliding direction relative to contact ellipse axes."><span>Slip Direction</span></label>
+            <select id="slipDir">
+              <option value="x">Along Major Axis (x)</option>
+              <option value="y">Along Minor Axis (y)</option>
+            </select>
+          </div>
+        </div>
+      </details>
 
+      <details class="accordion">
+        <summary>4. Roughness, Rolling Lifetime &amp; Adhesion</summary>
+        <div class="form-grid">
+          <div class="field">
+            <label for="Ra1" data-tip="Arithmetic average surface roughness Ra of Body 1 (Greenwood-Tripp model, σ ≈ 1.25·Ra)."><span>Roughness Ra₁</span><span class="unit-tag" data-unit-kind="roughness">µm</span></label>
+            <input id="Ra1" type="number" step="0.05" min="0" value="0">
+          </div>
+          <div class="field">
+            <label for="Ra2" data-tip="Arithmetic average surface roughness Ra of Body 2."><span>Roughness Ra₂</span><span class="unit-tag" data-unit-kind="roughness">µm</span></label>
+            <input id="Ra2" type="number" step="0.05" min="0" value="0">
+          </div>
+          <div class="field">
+            <label for="cycles" data-tip="Target load cycles / revolutions for minimum required steel hardness (HB, HV, HRC). Enter 0 to disable."><span>Life Cycles N</span><span class="unit-tag">cycles</span></label>
+            <input id="cycles" type="number" step="100000" min="0" value="0">
+          </div>
+          <div class="field">
+            <label for="workOfAdhesion" data-tip="Dupré work of adhesion Δγ for JKR / DMT / Tabor adhesion analysis (point contacts). Enter 0 to disable."><span>Adhesion Δγ</span><span class="unit-tag">J/m²</span></label>
+            <input id="workOfAdhesion" type="number" step="0.01" min="0" value="0">
+          </div>
+        </div>
+      </details>
 
+      <details class="accordion">
+        <summary>5. Save Custom Material / Export Library</summary>
+        <div class="form-grid single">
+          <div class="field">
+            <label for="customMatName">Save Current Body 1 Properties as Custom Material</label>
+            <div class="input-row">
+              <input id="customMatName" type="text" placeholder="e.g. Custom Inconel 718">
+              <button id="btnAddMat" type="button" class="btn btn-primary">Save</button>
+            </div>
+          </div>
+          <button id="btnExportMats" type="button" class="btn">Export Material Library (CSV)</button>
+        </div>
+      </details>
+    </aside>
 
-        </fieldset>
+    <!-- RIGHT COLUMN: RESULTS, PLOTS & EQUATIONS -->
+    <section class="panel">
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab-btn active" data-tab="results">Results</button>
+        <button type="button" class="tab-btn" data-tab="plots">Interactive Plots</button>
+        <button type="button" class="tab-btn" data-tab="equations">Equations (LaTeX)</button>
+        <div style="margin-left: auto; display: flex; gap: 6px; align-items: center;">
+          <button id="btnExportCSV" type="button" class="btn">Export CSV</button>
+          <button id="btnExportJSON" type="button" class="btn">Export JSON</button>
+        </div>
+      </div>
 
-        <fieldset>
-            <legend>Load</legend>
-            <p id="Force">
-                <label>Normal force <b>F</b> (N)</label>
-                <input title="Please enter a positive number" id="forceValue" type="number"
-                    pattern="[0-9]+([\.,][0-9]+)?" step="0.01" min="0" value="20.00" onchange="updateResults()">
-            </p>
-        </fieldset>
+      <div id="alertsContainer"></div>
 
-        <fieldset>
-            <legend>Material</legend>
-            <!-- <p>
-                <label>Same materials</label>
-                <select id="myList">
-                    <option value="1">yes</option>
-                    <option value="2">no</option>
-                </select>
-            </p> -->
+      <!-- TAB 1: RESULTS -->
+      <div id="tab-results" class="tab-pane active">
+        <div id="kpiStrip" class="kpi-strip"></div>
+        <div id="resultsCards" class="results-grid"></div>
+      </div>
 
-            <p>
-                <style type="text/css">
-                    .tg {
-                        border-collapse: collapse;
-                        border-spacing: 0;
-                    }
+      <!-- TAB 2: INTERACTIVE PLOTS -->
+      <div id="tab-plots" class="tab-pane">
+        <div class="plot-toolbar">
+          <div class="plot-controls">
+            <select id="plotTypeSelect" aria-label="Plot Type">
+              <option value="zprofile">1D Subsurface Stress along Z-Axis</option>
+              <option value="contour">2D Subsurface Stress Contour (X-Z Plane)</option>
+              <option value="fd">Force vs Displacement F(δ)</option>
+            </select>
+            <select id="plotBodySelect" aria-label="Target Body">
+              <option value="1">Body 1</option>
+              <option value="2">Body 2</option>
+            </select>
+            <select id="contourFieldSelect" class="hidden" aria-label="Contour Field">
+              <option value="vonMises">von Mises Stress σ_vM</option>
+              <option value="tresca">Tresca Max Shear τ_max</option>
+              <option value="txz">Orthogonal Shear τ_xz</option>
+              <option value="sx">Lateral Stress σ_x</option>
+              <option value="sz">Normal Stress σ_z</option>
+            </select>
+          </div>
+          <button id="btnExportPlot" type="button" class="btn">Download PNG</button>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="plotCanvas"></canvas>
+        </div>
+        <div id="plotProbe" class="probe-bar">Hover across the plot to inspect exact values.</div>
+      </div>
 
-                    .tg td {
-                        border-color: black;
-                        border-style: solid;
-                        border-width: 1px;
-                        font-family: Arial, sans-serif;
-                        font-size: 14px;
-                        overflow: hidden;
-                        padding: 10px 5px;
-                        word-break: normal;
-                    }
+      <!-- TAB 3: LIVE KATEX EQUATIONS -->
+      <div id="tab-equations" class="tab-pane">
+        <div id="equationsContainer" class="eq-list"></div>
+      </div>
+    </section>
+  </main>
 
-                    .tg th {
-                        border-color: black;
-                        border-style: solid;
-                        border-width: 1px;
-                        font-family: Arial, sans-serif;
-                        font-size: 14px;
-                        font-weight: normal;
-                        overflow: hidden;
-                        padding: 10px 5px;
-                        word-break: normal;
-                    }
+  <footer class="footer">
+    <span>OpenHertz: Free, Libre &amp; Open Source Software (MIT License) · No server required, 100% client-side computation.</span>
+    <span>References: Hertz (1881) · Mindlin (1949) · Smith &amp; Liu (1953) · Hamilton (1983) · Carlson (1994) · Johnson (2003) · Green (2005) · Greenwood (2018, 2022)</span>
+  </footer>
 
-                    .tg .tg-baqh {
-                        text-align: center;
-                        vertical-align: top
-                    }
-
-                    .tg .tg-73oq {
-                        border-color: #000000;
-                        text-align: left;
-                        vertical-align: top;
-                        min-width: 170px;
-                        width: 200px;
-                        /* max-width: 200px; */
-                    }
-
-                    .tg .tg-6qw1 {
-                        background-color: #c0c0c0;
-                        text-align: center;
-                        vertical-align: top
-                    }
-
-                    .tg .tg-y6fn {
-                        background-color: #c0c0c0;
-                        text-align: left;
-                        vertical-align: top
-                    }
-                </style>
-            <table class="tg" style="width:100%">
-                <thead>
-                    <tr>
-                        <th class="tg-73oq"></th>
-                        <th class="tg-6qw1">First material</th>
-                        <th class="tg-6qw1">Second Material</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr>
-                        <td class="tg-y6fn">Young's modulus <b>E</b> (GPa)</td>
-                        <td class="tg-baqh"><input id="firstElastic" title="Please enter a positive number"
-                                type="number" value="200" pattern="[0-9]+([\.,][0-9]+)?" step="1" min="0"
-                                onchange="updateResults()"></td>
-                        <td class="tg-baqh"><input id="secondElastic" title="Please enter a positive number"
-                                type="number" value="200" pattern="[0-9]+([\.,][0-9]+)?" step="1" min="0"
-                                onchange="updateResults()"></td>
-                    </tr>
-                    <tr>
-                        <td class="tg-y6fn">Poisson's ratio <b>𝜈</b></td>
-                        <td class="tg-baqh"><input id="firstPoisson" title="Please enter a positive number below 0.5"
-                                type="number" value="0.3" pattern="[0-9]+([\.,][0-9]+)?" step="0.01" min="0" max="0.5"
-                                onchange="updateResults()"></td>
-                        <td class="tg-baqh"><input id="secondPoisson" title="Please enter a positive number below 0.5"
-                                type="number" value="0.3" pattern="[0-9]+([\.,][0-9]+)?" step="0.01" min="0" max="0.5"
-                                onchange="updateResults()"></td>
-                    </tr>
-                    <tr>
-                        <td class="tg-y6fn">Yield strength <b>σ<sub>Y</sub></b> (MPa)</td>
-                        <td class="tg-baqh"><input title="Please enter a positive number" type="number" value="400"
-                                pattern="[0-9]+([\.,][0-9]+)?" step="1" min="0"></td>
-                        <td class="tg-baqh"><input title="Please enter a positive number" type="number" value="400"
-                                pattern="[0-9]+([\.,][0-9]+)?" step="1" min="0"></td>
-                    </tr>
-                </tbody>
-            </table>
-            </p>
-        </fieldset>
-        <fieldset>
-            <legend>Results</legend>
-
-            <p>
-                <style type="text/css">
-                    .tg {
-                        border-collapse: collapse;
-                        border-spacing: 0;
-                    }
-
-                    .tg td {
-                        border-color: black;
-                        border-style: solid;
-                        border-width: 1px;
-                        font-family: Arial, sans-serif;
-                        font-size: 14px;
-                        overflow: hidden;
-                        padding: 10px 5px;
-                        word-break: normal;
-                    }
-
-                    .tg th {
-                        border-color: black;
-                        border-style: solid;
-                        border-width: 1px;
-                        font-family: Arial, sans-serif;
-                        font-size: 14px;
-                        font-weight: normal;
-                        overflow: hidden;
-                        padding: 10px 5px;
-                        word-break: normal;
-                    }
-
-                    .tg .tg-uqo3 {
-                        background-color: #efefef;
-                        text-align: center;
-                        vertical-align: top
-                    }
-
-                    .tg .tg-baqh {
-                        text-align: center;
-                        vertical-align: top
-                    }
-
-                    .tg .tg-c3ow {
-                        border-color: inherit;
-                        text-align: center;
-                        vertical-align: top
-                    }
-
-                    .tg .tg-kftd {
-                        background-color: #efefef;
-                        text-align: left;
-                        vertical-align: top
-                    }
-
-                    .tg .tg-0lax {
-                        text-align: left;
-                        vertical-align: top
-                    }
-
-                    .tg .tg-y698 {
-                        background-color: #efefef;
-                        border-color: inherit;
-                        text-align: left;
-                        vertical-align: top;
-                        min-width: 240px;
-                        width: 260px
-                    }
-                </style>
-            <table class="tg" style="width:100%">
-                <thead>
-                    <tr>
-                        <th class="tg-0lax"></th>
-                        <th class="tg-uqo3">Value</th>
-                        <th class="tg-uqo3">Equation</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr id="effectiveRadius" style="display: none">
-                        <td class="tg-y698">Effective radius <b>R<sub>*</sub></b> (mm)</td>
-                        <td class="tg-c3ow" id="effectiveRadiusValue"></td>
-                        <td class="tg-c3ow">
-                            <p style="text-align:center;">
-                                <img src="pics/effectiveRadius.svg" alt="Effective radius" height="40">
-                            </p>
-                        </td>
-                    </tr>
-                    <tr>
-                        <td class="tg-y698">Effective Elasticity <b>E<sub>*</sub></b> (GPa)</td>
-                        <td class="tg-c3ow" id="effectiveElasticityValue"></td>
-                        <td class="tg-c3ow">
-                            <p style="text-align:center;">
-                                <img src="pics/effectiveElasticity.svg" alt="Effective elasticity" height="40">
-                            </p>
-                        </td>
-                    </tr>
-                    <tr id="pointContact">
-                        <td class="tg-y698">Radius of the contact area <b>a</b> (𝜇m)</td>
-                        <td class="tg-c3ow" id="contactRadius"></td>
-                        <td class="tg-c3ow">
-                            <p style="text-align:center;">
-                                <img src="pics/conactRadiusSphere.svg" alt="Contact radius" height="60">
-                            </p>
-                        </td>
-                    </tr>
-                    <tr id="lineContact" style="display: none">
-                        <td class="tg-y698">Half contact width <b>b</b> (𝜇m)</td>
-                        <td class="tg-c3ow" id="contactWidth"></td>
-                        <td class="tg-c3ow">
-                            <p style="text-align:center;">
-                                <img src="pics/conactWidth.svg" alt="Contact width" height="60">
-                            </p>
-                        </td>
-                    </tr>
-                    <tr>
-                        <td class="tg-y698">Total deformation <b>d</b> (𝜇m)</td>
-                        <td class="tg-c3ow" id="indentation"></td>
-                        <td class="tg-c3ow">
-                            <p style="text-align:center;">
-                                <img id="indentationPicture" src="pics/indentationSphere.svg" alt="total displacement"
-                                    height="40">
-                            </p>
-                        </td>
-                    </tr>
-                    <tr>
-                        <td class="tg-kftd">Max contact pressure <b>P<sub>max</sub></b> (MPa)</td>
-                        <td class="tg-baqh" id="maximumPressure"></td>
-                        <td class="tg-baqh">
-                            <p style="text-align:center;">
-                                <img id="maxPressurePicture" src="pics/maxPressureSphere.svg" alt="Maximum pressure"
-                                    height="40">
-                            </p>
-                        </td>
-                    </tr>
-                    <!-- <tr>
-                        <td class="tg-kftd">Safety factor <b>SF</b></td>
-                        <td class="tg-baqh"></td>
-                        <td class="tg-baqh"></td>
-                    </tr> -->
-                </tbody>
-            </table>
-            </p>
-            <p>
-                <style type="text/css">
-                    .tg {
-                        border-collapse: collapse;
-                        border-spacing: 0;
-                    }
-
-                    .tg td {
-                        border-color: black;
-                        border-style: solid;
-                        border-width: 1px;
-                        font-family: Arial, sans-serif;
-                        font-size: 14px;
-                        overflow: hidden;
-                        padding: 10px 5px;
-                        word-break: normal;
-                    }
-
-                    .tg th {
-                        border-color: black;
-                        border-style: solid;
-                        border-width: 1px;
-                        font-family: Arial, sans-serif;
-                        font-size: 14px;
-                        font-weight: normal;
-                        overflow: hidden;
-                        padding: 10px 5px;
-                        word-break: normal;
-                    }
-
-                    .tg .tg-uqo3 {
-                        background-color: #efefef;
-                        text-align: center;
-                        vertical-align: top
-                    }
-
-                    .tg .tg-baqh {
-                        text-align: center;
-                        vertical-align: top
-                    }
-
-                    .tg .tg-kftd {
-                        background-color: #efefef;
-                        text-align: left;
-                        vertical-align: top
-                    }
-
-                    .tg .tg-0lax {
-                        text-align: left;
-                        vertical-align: top;
-                        min-width: 240px;
-                        width: 260px
-                    }
-                </style>
-            <table class="tg" style="width:100%">
-                <thead>
-                    <tr>
-                        <th class="tg-0lax"></th>
-                        <th class="tg-uqo3">First body</th>
-                        <th class="tg-uqo3">Second body</th>
-                        <!-- <th class="tg-uqo3">Equation</th> -->
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr>
-                        <td class="tg-kftd">Max von Mises stress <b>σ<sub>max</sub></b> (MPa)</td>
-                        <td class="tg-baqh" id="firstMises"></td>
-                        <td class="tg-baqh" id="secondMises"></td>
-                        <!-- <td class="tg-baqh">
-                            <p style="text-align:center;">
-                                <img id="maxMisesPicture" src="pics/maxMisesSphere.svg" alt="Maximum von Mises stress" height="40"> 
-                                <img id="maxMisesPicture" alt="Maximum von Mises stress" height="40"> 
-                            </p>
-                        </td> -->
-                    </tr>
-                    <tr>
-                        <td class="tg-kftd">Depth max von Mises <b>Z<sub>σ<sub>max</sub></sub></b> (𝜇m)</td>
-                        <td class="tg-baqh" id="firstMisesDepth"></td>
-                        <td class="tg-baqh" id="secondMisesDepth"></td>
-                        <!-- <td class="tg-baqh"></td> -->
-                    </tr>
-                    <tr>
-                        <td class="tg-kftd">Max shear stress <b>𝜏<sub>max</sub></b> (MPa)</td>
-                        <td class="tg-baqh" id="firstShear"></td>
-                        <td class="tg-baqh" id="secondShear"></td>
-                        <!-- <td class="tg-baqh"></td> -->
-                    </tr>
-                    <tr>
-                        <td class="tg-kftd">Depth max shear <b>Z<sub>𝜏<sub>max</sub></sub></b> (𝜇m)</td>
-                        <td class="tg-baqh" id="firstShearDepth"></td>
-                        <td class="tg-baqh" id="secondShearDepth"></td>
-                        <!-- <td class="tg-baqh"></td> -->
-                    </tr>
-                </tbody>
-            </table>
-            </p>
-        </fieldset>
-
-        <fieldset>
-            <legend>References</legend>
-
-            <ol>
-                <li>Green, Itzhak. "Poisson ratio effects and critical valus in spherical and cylindrical Hertzian
-                    contacts." Applied Mechanics and Engineering 10.3 (2005): 451-462.</li>
-            </ol>
-
-        </fieldset>
-    </form>
-    <script type="text/javascript" src="scripts.js"></script>
-    <!-- <script>
-        function myFunction() {
-            document.getElementById('contactType').src = document.getElementById("contactTypeList").value;
-        }
-    </script> -->
-
+  <script type="module" src="src/ui/app.js"></script>
 </body>
-
 </html>

@@ -1,0 +1,247 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { carlsonRD, carlsonRF, completeEllipticKE, stressInvariants } from '../src/math/elliptic.js';
+import {
+  ellipticalRimTensileNormal,
+  ellipticalZAxisStressNormalized,
+  mindlinTangentialStiffness,
+  solveAspectRatio,
+} from '../src/math/elliptical.js';
+import { findLinePeakStressesNormal, lineStressNormalized } from '../src/math/line.js';
+import { UNITS } from '../src/math/extensions.js';
+import { calculate, computeXZContour, computeZProfile } from '../src/math/calculator.js';
+
+function assertClose(actual, expected, tol, label = '') {
+  assert.ok(
+    Math.abs(actual - expected) <= tol,
+    `${label}: expected ${expected} (+/- ${tol}), got ${actual} (diff=${Math.abs(actual - expected)})`
+  );
+}
+
+test('Carlson RF, RD and AGM K/E match exact analytical identities', () => {
+  // R_F(0, 1, 1) = pi/2, R_D(0, 1, 1) = 3*pi/4
+  assertClose(carlsonRF(0, 1, 1), Math.PI / 2, 1e-12, 'RF(0,1,1)');
+  assertClose(carlsonRD(0, 1, 1), (3 * Math.PI) / 4, 1e-12, 'RD(0,1,1)');
+  // Complete elliptic integrals at m = 0 and m = 0.5
+  const ke0 = completeEllipticKE(0);
+  assertClose(ke0.K, Math.PI / 2, 1e-14, 'K(0)');
+  assertClose(ke0.E, Math.PI / 2, 1e-14, 'E(0)');
+  const keHalf = completeEllipticKE(0.5);
+  assertClose(keHalf.K, 1.854074677301372, 1e-12, 'K(0.5)');
+  assertClose(keHalf.E, 1.350643881047676, 1e-12, 'E(0.5)');
+});
+
+test('Greenwood (2018) aspect ratio solver matches Johnson Table 4.1', () => {
+  assertClose(solveAspectRatio(1.0), 1.0, 1e-12, 'B/A=1');
+  assertClose(1 / solveAspectRatio(2.0), 1.58580, 1e-4, 'B/A=2 a/b');
+  assertClose(1 / solveAspectRatio(5.0), 2.89018, 1e-4, 'B/A=5 a/b');
+  assertClose(1 / solveAspectRatio(10.0), 4.49945, 1e-4, 'B/A=10 a/b');
+  assertClose(1 / solveAspectRatio(100.0), 18.18710, 1e-3, 'B/A=100 a/b');
+});
+
+test('Sphere-on-Plane matches exact Hertzian theory and Mindlin Cx/Cz ratio', () => {
+  const r = calculate({
+    contactType: 'sphere-plane',
+    R1: 10,
+    force: 1000,
+    E1: 200,
+    nu1: 0.3,
+    E2: 200,
+    nu2: 0.3,
+    yield1: 2000,
+    yield2: 2000,
+  });
+  assert.equal(r.valid, true);
+  assert.equal(r.mode, 'circular');
+  assertClose(r.a * 1000, 408.665, 0.01, 'a [um]');
+  assertClose(r.b * 1000, 408.665, 0.01, 'b [um]');
+  assertClose(r.p0, 2858.948, 0.05, 'p0 [MPa]');
+  assertClose(r.delta * 1000, 16.701, 0.01, 'delta [um]');
+  assertClose(r.body1.vm / r.p0, 0.620041, 1e-4, 'vM/p0 (nu=0.3)');
+  assertClose(r.body1.zVm / r.a, 0.480864, 1e-4, 'z_vM/a (nu=0.3)');
+  assertClose(r.body1.tau / r.p0, 0.310021, 1e-4, 'tau/p0 (nu=0.3)');
+  assertClose(r.body1.tensileAtA / r.p0, (1 - 2 * 0.3) / 3, 1e-6, 'rim tensile');
+  // Mindlin circular stiffness ratio Cx / Cz = 2*(1-nu)/(2-nu)
+  const expectedRatio = (2 * (1 - 0.3)) / (2 - 0.3);
+  assertClose(r.Cx / r.Cz, expectedRatio, 1e-6, 'Mindlin Cx/Cz');
+  assertClose(r.Cx, r.Cy, 1e-9, 'Mindlin circular Cx == Cy');
+  // Exact strain energy U = 2/5 * F * delta
+  assertClose(r.energy_mJ, 0.4 * 1000 * r.delta, 1e-9, 'energy U');
+});
+
+test('Body-swap symmetry holds for dissimilar spheres and cylinders', () => {
+  const s1 = calculate({
+    contactType: 'sphere-sphere',
+    R1: 10,
+    R2: 25,
+    force: 1000,
+    E1: 210,
+    nu1: 0.3,
+    E2: 110,
+    nu2: 0.34,
+  });
+  const s2 = calculate({
+    contactType: 'sphere-sphere',
+    R1: 25,
+    R2: 10,
+    force: 1000,
+    E1: 110,
+    nu1: 0.34,
+    E2: 210,
+    nu2: 0.3,
+  });
+  assertClose(s1.a, s2.a, 1e-12, 'swapped a');
+  assertClose(s1.p0, s2.p0, 1e-12, 'swapped p0');
+  assertClose(s1.delta, s2.delta, 1e-12, 'swapped delta');
+  assertClose(s1.body1.vm, s2.body2.vm, 1e-9, 'swapped body1/2 vm');
+  assertClose(s1.body2.vm, s2.body1.vm, 1e-9, 'swapped body2/1 vm');
+});
+
+test('Sphere-in-Cup (internal concave contact) increases contact area and lowers pressure', () => {
+  const convex = calculate({ contactType: 'sphere-plane', R1: 10, force: 1000, E1: 210, nu1: 0.3, E2: 210, nu2: 0.3 });
+  const cup = calculate({ contactType: 'sphere-cup', R1: 10, R2: 15, force: 1000, E1: 210, nu1: 0.3, E2: 210, nu2: 0.3 });
+  assert.equal(cup.valid, true);
+  assertClose(cup.Reff, 30.0, 1e-12, '1/(1/10 - 1/15) = 30');
+  assert.ok(cup.p0 < convex.p0, 'cup pressure must be lower than plane');
+  // Invalid cup (R2 <= R1) must return valid: false
+  const bad = calculate({ contactType: 'sphere-cup', R1: 15, R2: 10, force: 1000, E1: 210, nu1: 0.3, E2: 210, nu2: 0.3 });
+  assert.equal(bad.valid, false);
+});
+
+test('2D Line contact matches exact Hertzian width, pressure, Green (2005) critical nu transitions', () => {
+  const r = calculate({
+    contactType: 'cylinder-plane',
+    R1: 15,
+    L: 50,
+    force: 2000,
+    E1: 210,
+    nu1: 0.29,
+    E2: 210,
+    nu2: 0.29,
+  });
+  assert.equal(r.valid, true);
+  assert.equal(r.mode, 'line');
+  assertClose(r.b * 1000, 81.632, 0.01, 'line b [um]');
+  assertClose(r.p0, 311.946, 0.05, 'line p0 [MPa]');
+
+  // Green (2005) exact transition check:
+  // nu = 0.30 >= 0.24227 -> tau/p0 = 0.300283, z/b = 0.786151
+  const hi = findLinePeakStressesNormal(0.30);
+  assertClose(hi.tauRatio, 0.3002831, 1e-5, 'line tau/p0 nu=0.3');
+  assertClose(hi.zTauRatio, 0.7861514, 1e-4, 'line z_tau/b nu=0.3');
+  assertClose(hi.vmRatio, 0.557516, 1e-4, 'line vm/p0 nu=0.3');
+  assertClose(hi.zVmRatio, 0.704292, 1e-3, 'line z_vm/b nu=0.3');
+
+  // nu = 0.10 < 0.1938 -> von Mises peak is at surface z = 0 with vm/p0 = 1 - 2*nu = 0.80
+  const lo = findLinePeakStressesNormal(0.10);
+  assertClose(lo.vmRatio, 0.80, 1e-6, 'line surface vm/p0 nu=0.1');
+  assertClose(lo.zVmRatio, 0.0, 1e-6, 'line surface z_vm nu=0.1');
+});
+
+test('2D Smith-Liu full-slip matches exact orthogonal shear (+/-0.25 p0) and trailing tensile (+2*mu*p0)', () => {
+  const orth = lineStressNormalized(Math.sqrt(3) / 2, 0.5, 0.3, 0);
+  assertClose(Math.abs(orth.txz), 0.25, 1e-6, 'line orthogonal shear peak');
+
+  const trail = lineStressNormalized(-1.0, 0, 0.3, 0.3);
+  assertClose(trail.sx, 0.6, 1e-6, 'Smith-Liu trailing edge +2*mu*p0');
+});
+
+test('Elliptical Z-axis Carlson RD stress matches exact sphere (k=1) and line (k=1e-4) limits', () => {
+  const sCirc = ellipticalZAxisStressNormalized(0.5, 1.0, 0.3);
+  const acot = Math.PI / 2 - Math.atan(0.5);
+  assertClose(sCirc.sz, -1 / 1.25, 1e-13, 'k=1 sz');
+  assertClose(sCirc.sx, -(1.3) * (1 - 0.5 * acot) + 0.5 / 1.25, 1e-13, 'k=1 sx');
+
+  const k = 1e-4;
+  const sLine = ellipticalZAxisStressNormalized(0.5 * k, k, 0.3);
+  assertClose(sLine.sz, -1 / Math.sqrt(1.25), 1e-5, 'k->0 sz');
+  assertClose(sLine.sx, -0.6 * (Math.sqrt(1.25) - 0.5), 1e-3, 'k->0 plane-strain longitudinal sx');
+});
+
+test('Perpendicular, Angled, and General Elliptical contacts + Mindlin Cx != Cy', () => {
+  const perp = calculate({ contactType: 'cylinder-perp', R1: 10, R2: 30, force: 1000, E1: 210, nu1: 0.3, E2: 210, nu2: 0.3 });
+  assert.equal(perp.valid, true);
+  assert.equal(perp.mode, 'elliptical');
+  assert.ok(perp.k < 1.0 && perp.k > 0.3, 'perpendicular cylinders unequal radii -> elliptical');
+  assert.ok(perp.Cy > perp.Cx, 'Mindlin stiffness across minor axis Cy > along major axis Cx');
+
+  // Equal perpendicular cylinders -> circular contact (k = 1)
+  const perpEq = calculate({ contactType: 'cylinder-perp', R1: 15, R2: 15, force: 1000, E1: 210, nu1: 0.3, E2: 210, nu2: 0.3 });
+  assertClose(perpEq.k, 1.0, 1e-8, 'equal perp cylinders -> k = 1');
+
+  // Angled cylinders at 45 deg
+  const ang = calculate({ contactType: 'cylinder-angled', R1: 10, R2: 20, psi: 45, force: 1000, E1: 210, nu1: 0.3, E2: 210, nu2: 0.3 });
+  assert.equal(ang.valid, true);
+  assert.ok(ang.a > ang.b);
+});
+
+test('Full-slip tangential loading increases von Mises stress and shifts peak toward surface', () => {
+  const dry = calculate({ contactType: 'sphere-plane', R1: 10, force: 1000, E1: 210, nu1: 0.3, E2: 210, nu2: 0.3, friction: 0 });
+  const slip = calculate({ contactType: 'sphere-plane', R1: 10, force: 1000, E1: 210, nu1: 0.3, E2: 210, nu2: 0.3, friction: 0.35 });
+  assert.ok(slip.body1.vm > dry.body1.vm, 'full slip must elevate max von Mises stress');
+  assert.ok(slip.body1.zVm < dry.body1.zVm, 'high friction must shift von Mises peak closer to surface');
+  assert.ok(slip.body1.tensileAtA > dry.body1.tensileAtA, 'full slip elevates trailing rim tensile stress');
+});
+
+test('Extensions: Roughness, Hardness, Adhesion (JKR/DMT), Plasticity, and Unit conversions', () => {
+  const r = calculate({
+    contactType: 'sphere-plane',
+    R1: 10,
+    force: 1000,
+    E1: 210,
+    nu1: 0.3,
+    E2: 210,
+    nu2: 0.3,
+    yield1: 2000,
+    yield2: 2000,
+    Ra1: 0.5,
+    Ra2: 0.5,
+    cycles: 5e6,
+    workOfAdhesion: 0.05,
+  });
+  assert.equal(r.roughness.active, true);
+  assert.ok(r.effectiveP0 < r.p0, 'roughness attenuates peak pressure');
+  assert.equal(r.hardness.active, true);
+  assert.ok(r.hardness.HB > 200 && r.hardness.HV > r.hardness.HB);
+  assert.equal(r.adhesion.active, true);
+  assert.ok(r.adhesion.pullOffJKR < 0 && r.adhesion.pullOffDMT < r.adhesion.pullOffJKR);
+  assert.equal(r.plasticity.regime, 'Near Yield (Low SF)');
+
+  // Unit conversion round-trip identity
+  for (const kind of Object.keys(UNITS.imperial)) {
+    const prod = UNITS.imperial[kind].fromSI * UNITS.imperial[kind].toSI;
+    assertClose(prod, 1.0, 1e-12, `unit round-trip ${kind}`);
+  }
+});
+
+test('Zero load returns zero stresses cleanly without NaN', () => {
+  const r = calculate({ contactType: 'sphere-plane', R1: 10, force: 0, E1: 210, nu1: 0.3, E2: 210, nu2: 0.3 });
+  assert.equal(r.valid, true);
+  assert.equal(r.p0, 0);
+  assert.equal(r.body1.vm, 0);
+  assert.equal(r.delta, 0);
+});
+
+test('Performance benchmark: elliptical solve < 5 ms and 2D contour grid < 40 ms', () => {
+  // Warm up JIT
+  for (let i = 0; i < 5; i++) {
+    calculate({ contactType: 'elliptical', R1x: 10, R1y: 35, R2x: 40, R2y: 120, psi: 25, force: 1200, E1: 210, nu1: 0.3, E2: 210, nu2: 0.3 });
+  }
+  const N = 20;
+  const t0 = performance.now();
+  let last;
+  for (let i = 0; i < N; i++) {
+    last = calculate({ contactType: 'elliptical', R1x: 10, R1y: 35, R2x: 40, R2y: 120, psi: 25, force: 1200, E1: 210, nu1: 0.3, E2: 210, nu2: 0.3 });
+  }
+  const avgSolveMs = (performance.now() - t0) / N;
+
+  const tc0 = performance.now();
+  const grid = computeXZContour(last, { bodyIndex: 1, field: 'vonMises', nx: 72, nz: 48 });
+  const contourMs = performance.now() - tc0;
+  const prof = computeZProfile(last, 1, 120);
+
+  assert.equal(prof.length, 121);
+  assert.equal(grid.values.length, 72 * 48);
+  assert.ok(avgSolveMs < 5.0, `Expected avg elliptical solve < 5 ms, got ${avgSolveMs.toFixed(2)} ms`);
+  assert.ok(contourMs < 40.0, `Expected 72x48 2D contour < 40 ms, got ${contourMs.toFixed(2)} ms`);
+});

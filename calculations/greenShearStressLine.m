@@ -1,117 +1,113 @@
-clear all; close all; clc;
+% Green, Itzhak. "Poisson ratio effects and critical values in spherical and
+% cylindrical Hertzian contacts." International Journal of Applied Mechanics
+% and Engineering 10.3 (2005): 451-462.
+%
+% Exact subsurface principal stresses, Tresca maximum shear stress, and
+% von Mises equivalent stress along the z-axis (zeta = z / b) for 2D
+% cylindrical (line) Hertzian contact, together with exact critical Poisson
+% ratios and least-squares polynomial fits.
 
-% Green, Itzhak. "Poisson ratio effects and critical valus in spherical and cylindrical Hertzian contacts." Applied Mechanics and Engineering 10.3 (2005): 451.
+clear; close all; clc;
 
-nu_array = linspace(0, 0.5, 1000);
-zeta_array = linspace(0, 3, 300);
-zeta_m = zeros(1, length(nu_array));
-sigma_m = zeros(1, length(nu_array));
-
-zeta_m_1 = zeros(1, length(nu_array));
-zeta_m_2 = zeros(1, length(nu_array));
-zeta_m_3 = zeros(1, length(nu_array));
-
-sigma_m_1 = zeros(1, length(nu_array));
-sigma_m_2 = zeros(1, length(nu_array));
-sigma_m_3 = zeros(1, length(nu_array));
-
-function sigmay_ = sigmay(inputZeta)
-  sigmay_ = -(-2 * inputZeta + sqrt(1 + inputZeta.^2) * (2 - 1 ./ (1 + inputZeta.^2)));
+function s = sigma_x(zeta)
+  r = sqrt(1 + zeta.^2);
+  s = -((1 + 2 * zeta.^2) ./ r - 2 * zeta);
 end
 
-function sigmaz_ = sigmaz(inputZeta)
-  sigmaz_ = -1 / sqrt(1 + inputZeta.^2);
+function s = sigma_z(zeta)
+  s = -1 ./ sqrt(1 + zeta.^2);
 end
 
-function sigmax_ = sigmax(inputZeta, inputNu)
-  sigmax_ =  -2 * (-inputZeta + sqrt(1 + inputZeta.^2)) .* inputNu;
+function s = sigma_y(zeta, nu)
+  % Plane-strain longitudinal stress
+  s = -2 * nu .* (sqrt(1 + zeta.^2) - zeta);
 end
 
-fun_1 = @(x) (sigmaz(x) - sigmay(x)) / 2;
-[zeta_1, sigma_1] = fminbnd(fun_1, 0, 3);
-
-
-
-function tmp01_ = tmp01(inputZeta, inputNu)
-%  tmp01_ = inputZeta - inputZeta .* inputNu + (-1 + 2 .* inputZeta.^2 .* (inputNu - 1) + 2 .* inputNu) ./ 2 ./ sqrt(1 + inputZeta.^2);
-  tmp01_ = abs(sigmax(inputZeta, inputNu) - sigmay(inputZeta)) / 2;
+function t = tau_max_line(zeta, nu)
+  sx = sigma_x(zeta);
+  sy = sigma_y(zeta, nu);
+  sz = sigma_z(zeta);
+  t = 0.5 * max(max(abs(sx - sy), abs(sy - sz)), abs(sz - sx));
 end
 
-function tmp02_ = tmp02(inputZeta, inputNu)
-%  tmp02_ = inputZeta .* (inputZeta ./ sqrt(1 + inputZeta.^2) - 1);
-  tmp02_ = abs(sigmaz(inputZeta) - sigmay(inputZeta)) / 2;
+function vm = mises_line(zeta, nu)
+  sx = sigma_x(zeta);
+  sy = sigma_y(zeta, nu);
+  sz = sigma_z(zeta);
+  vm = sqrt(0.5 * ((sx - sy).^2 + (sy - sz).^2 + (sz - sx).^2));
 end
 
-function tmp03_ = tmp03(inputZeta, inputNu)
-%  tmp03_ = (sqrt(1 + inputZeta.^2) - inputZeta) .* inputNu - 1 ./ 2 ./ sqrt(1 + inputZeta.^2);
-  tmp03_ = abs(sigmax(inputZeta, inputNu) - sigmaz(inputZeta)) / 2;
+opts = optimset('TolX', 1e-12);
+
+% 1. Constant shear branch (sigma_z - sigma_x)/2, independent of nu
+[zeta_tau_const, neg_tau_const] = fminbnd(@(z) -0.5 * abs(sigma_z(z) - sigma_x(z)), 0, 3, opts);
+tau_const = -neg_tau_const;
+
+% 2. Exact critical Poisson ratio for Tresca shear (tau_yz_max == tau_const)
+f_crit_tau = @(nu) (-nthargout(2, @fminbnd, @(z) -0.5 * abs(sigma_y(z, nu) - sigma_z(z)), 0, 3, opts)) - tau_const;
+nu_crit_tau = fzero(f_crit_tau, [0.20, 0.28]);
+
+% 3. Exact critical Poisson ratio for von Mises (subsurface peak == surface |1 - 2*nu|)
+f_crit_vm = @(nu) (-nthargout(2, @fminbnd, @(z) -mises_line(z, nu), 1e-4, 3, opts)) - (1 - 2 * nu);
+nu_crit_vm = fzero(f_crit_vm, [0.15, 0.24]);
+
+fprintf('Line contact exact constants (Green 2005):\n');
+fprintf('  Constant Tresca branch (nu >= %.10f): zeta = %.10f, tau_max/p0 = %.10f\n', ...
+        nu_crit_tau, zeta_tau_const, tau_const);
+fprintf('  von Mises critical nu: %.10f (surface vm/p0 = 1 - 2*nu for nu < nu_crit)\n', nu_crit_vm);
+
+% 4. Sweep Poisson ratio and compute exact maxima
+nu_all = linspace(0, 0.5, 501);
+zeta_tau = zeros(size(nu_all));
+tau_peak = zeros(size(nu_all));
+zeta_vm  = zeros(size(nu_all));
+vm_peak  = zeros(size(nu_all));
+
+for i = 1:length(nu_all)
+  nu = nu_all(i);
+  [zt, nt] = fminbnd(@(z) -tau_max_line(z, nu), 0, 3, opts);
+  t0 = tau_max_line(0, nu);
+  if t0 >= -nt
+    zeta_tau(i) = 0; tau_peak(i) = t0;
+  else
+    zeta_tau(i) = zt; tau_peak(i) = -nt;
+  end
+
+  [zv, nv] = fminbnd(@(z) -mises_line(z, nu), 1e-5, 3, opts);
+  v0 = mises_line(0, nu);
+  if v0 >= -nv
+    zeta_vm(i) = 0; vm_peak(i) = v0;
+  else
+    zeta_vm(i) = zv; vm_peak(i) = -nv;
+  end
 end
 
+% 5. Polynomial fits over active non-trivial regimes
+idx_tau_low = nu_all <= nu_crit_tau;
+p_tau_low   = polyfit(nu_all(idx_tau_low), tau_peak(idx_tau_low), 2);
+p_ztau_low  = polyfit(nu_all(idx_tau_low), zeta_tau(idx_tau_low), 3);
 
+idx_vm_high = nu_all >= nu_crit_vm;
+p_vm_high   = polyfit(nu_all(idx_vm_high), vm_peak(idx_vm_high), 2);
+p_zvm_high  = polyfit(nu_all(idx_vm_high), zeta_vm(idx_vm_high), 2);
 
+fprintf('\nPolynomial fits:\n');
+fprintf('  tau_max/p0 (nu < %.6f): [%.8f, %.8f, %.8f]\n', nu_crit_tau, p_tau_low);
+fprintf('  zeta_tau   (nu < %.6f): [%.8f, %.8f, %.8f, %.8f]\n', nu_crit_tau, p_ztau_low);
+fprintf('  vm_max/p0  (nu >= %.6f): [%.8f, %.8f, %.8f]\n', nu_crit_vm, p_vm_high);
+fprintf('  zeta_vm    (nu >= %.6f): [%.8f, %.8f, %.8f]\n', nu_crit_vm, p_zvm_high);
 
-function tmp0_ = tmp0(inputZeta, inputNu)
-  tmp0_ = max(max(tmp01(inputZeta, inputNu), tmp02(inputZeta)), tmp03(inputZeta, inputNu));
+if ~strcmp(graphics_toolkit(), 'gnuplot') || exist('DISPLAY', 'var')
+  figure('Name', 'Line Contact Critical Stresses (Green 2005)');
+  subplot(2, 1, 1);
+  plot(nu_all, tau_peak, 'b-', 'LineWidth', 1.5, nu_all, vm_peak, 'r-', 'LineWidth', 1.5);
+  grid on; xlabel('\nu'); ylabel('Stress / p_0');
+  legend('\tau_{max} / p_0', '\sigma_{vM,max} / p_0');
+  title('2D Line Contact Subsurface Peak Stresses vs Poisson Ratio');
+
+  subplot(2, 1, 2);
+  plot(nu_all, zeta_tau, 'b-', 'LineWidth', 1.5, nu_all, zeta_vm, 'r-', 'LineWidth', 1.5);
+  grid on; xlabel('\nu'); ylabel('Depth z / b');
+  legend('z_\tau / b', 'z_{vM} / b');
+  title('2D Line Contact Peak Stress Depth vs Poisson Ratio');
 end
-
-%test = tmp0(zeta_array, 0.2);
-
-%plot(zeta_array, tmp0(zeta_array, 0.2));
-
-%plot(zeta_array, arrayfun(@(zeta) tmp0(zeta, 0.2), zeta_array)); 
-
-
-
-%for ii = 1:length(nu_array)
-%  fun = @(x) -tmp0(x, nu_array(ii));
-%  [zeta_m(ii), sigma_m(ii)] = fminbnd(fun, 0, 3);
-%end
-
-%plot(nu_array, zeta_m);
-
-%for ii = 1:length(nu_array)
-%  fun1 = @(x) -tmp01(x, nu_array(ii));
-%  [zeta_m_1(ii), sigma_m_1(ii)] = fminbnd(fun1, 0, 3);
-%end
-
-%for ii = 1:length(nu_array)
-%  fun2 = @(x) -tmp02(x);
-%  [zeta_m_2(ii), sigma_m_2(ii)] = fminbnd(fun2, 0, 3);
-%end
-
-for ii = 1:length(nu_array)
-  fun3 = @(x) -tmp03(x, nu_array(ii));
-  [zeta_m_3(ii), sigma_m_3(ii)] = fminbnd(fun3, 0, 3);
-end
-
-zeta_m_3_poly = polyfit(nu_array, zeta_m_3, 3)
-zeta_m_3_poly_val = polyval(zeta_m_3_poly, nu_array);
-plot(nu_array, zeta_m_3, nu_array, zeta_m_3_poly_val);
-legend('\zeta_3', '\zeta_f');
-
-%sigma_m_3_poly = polyfit(nu_array, -sigma_m_3, 2);
-%sigma_m_3_poly_val = polyval(sigma_m_3_poly, nu_array);
-%plot(nu_array, -sigma_m_3, nu_array, sigma_m_3_poly_val);
-%legend('\sigma_3', '\sigma_f');
-
-%plot(nu_array, zeta_m_1, nu_array, zeta_m_2, nu_array, zeta_m_3, nu_array, zeta_m);
-
-%legend('\zeta_1', '\zeta_2', '\zeta_3', '\zeta_m')
-
-
-
-%plot(nu_array, -sigma_m_1, nu_array, -sigma_m_2, nu_array, -sigma_m_3, nu_array, -sigma_m);
-
-%legend('\sigma_1', '\sigma_2', '\sigma_3', '\sigma_m')
-
-
-%(2*nu*sqrt(zeta^2+1)+(2*nu*zeta^2)/sqrt(zeta^2+1)-4*nu*zeta)/(2*sqrt(zeta^2+1)) - (zeta*(2*nu*zeta*sqrt(zeta^2+1)-2*nu*zeta^2-2*nu+1))/(2*(zeta^2+1)^(3/2))
-
-% if 0.2415 < nu 
-% then zeta ? 0.7861 
-% and sigma ? 0.3003
-
-% if nu < 0.2415
-% then zeta ? 2.2694 * nu^3 - 1.6849 * nu^2 + 1.8433 * nu + 2.8898e-03
-% and sigma ? 0.4767 * nu^2 - 0.9302 * nu + 0.4976 
-

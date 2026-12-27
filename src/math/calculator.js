@@ -1,0 +1,318 @@
+/**
+ * Unified OpenHertz Contact Mechanics Facade & Field Generators.
+ *
+ * Supports all 9 contact geometries:
+ * - sphere-plane
+ * - sphere-sphere
+ * - sphere-cup          (internal concave sphere)
+ * - cylinder-plane      (2D line contact)
+ * - cylinder-parallel   (2D parallel cylinders)
+ * - cylinder-groove     (2D cylinder in concave groove)
+ * - cylinder-perp       (perpendicular cylinders -> circular/elliptical point contact)
+ * - cylinder-angled     (crossed cylinders at arbitrary angle psi -> elliptical contact)
+ * - elliptical          (general 3D bodies with R1x, R1y, R2x, R2y, skew angle psi)
+ */
+
+import { stressInvariants } from './elliptic.js';
+import {
+  ellipticalStressNormalized,
+  ellipticalZAxisStressNormalized,
+  solveEllipticalContact,
+} from './elliptical.js';
+import {
+  computeAdhesion,
+  computeMinimumHardness,
+  computePlasticity,
+  computeRoughnessCorrection,
+} from './extensions.js';
+import { lineStressNormalized, solveLineContact } from './line.js';
+
+/**
+ * Resolve high-level contact type into canonical curvature / line geometry parameters.
+ */
+export function resolveGeometry(state) {
+  const type = state.contactType || 'sphere-plane';
+  const r1 = Number(state.R1 ?? state.firstRadius ?? 10);
+  const r2 = Number(state.R2 ?? state.secondRadius ?? 20);
+  const L = Number(state.L ?? state.cylinderLength ?? 30);
+  const psi = Number(state.psi ?? 0);
+
+  switch (type) {
+    case 'sphere-plane':
+    case '1':
+      return { kind: 'elliptical', R1x: r1, R1y: r1, R2x: Infinity, R2y: Infinity, psiDeg: 0 };
+    case 'sphere-sphere':
+    case '2':
+      return { kind: 'elliptical', R1x: r1, R1y: r1, R2x: r2, R2y: r2, psiDeg: 0 };
+    case 'sphere-cup':
+      return { kind: 'elliptical', R1x: r1, R1y: r1, R2x: -Math.abs(r2), R2y: -Math.abs(r2), psiDeg: 0 };
+    case 'cylinder-plane':
+    case '3':
+      return { kind: 'line', R1: r1, R2: Infinity, L };
+    case 'cylinder-parallel':
+      return { kind: 'line', R1: r1, R2: r2, L };
+    case 'cylinder-groove':
+      return { kind: 'line', R1: r1, R2: -Math.abs(r2), L };
+    case 'cylinder-perp':
+      return { kind: 'elliptical', R1x: r1, R1y: Infinity, R2x: Infinity, R2y: r2, psiDeg: 0 };
+    case 'cylinder-angled':
+      return { kind: 'elliptical', R1x: r1, R1y: Infinity, R2x: r2, R2y: Infinity, psiDeg: psi || 45 };
+    case '4':
+      // Legacy compatibility: orientation '2' = parallel (line), '1' = perpendicular (elliptical)
+      if (state.orientation === '2') {
+        return { kind: 'line', R1: r1, R2: r2, L };
+      }
+      return { kind: 'elliptical', R1x: r1, R1y: Infinity, R2x: Infinity, R2y: r2, psiDeg: 0 };
+    case 'elliptical':
+    default:
+      return {
+        kind: 'elliptical',
+        R1x: state.R1xInf ? Infinity : Number(state.R1x ?? 10),
+        R1y: state.R1yInf ? Infinity : Number(state.R1y ?? 20),
+        R2x: state.R2xInf ? Infinity : Number(state.R2x ?? Infinity),
+        R2y: state.R2yInf ? Infinity : Number(state.R2y ?? Infinity),
+        psiDeg: psi,
+      };
+  }
+}
+
+/**
+ * Main calculation entry point (SI units: mm, N, GPa, MPa, um, J/m^2).
+ */
+export function calculate(state) {
+  const geom = resolveGeometry(state);
+  const F = Number(state.force ?? 1000);
+  const E1 = Number(state.E1 ?? state.firstElastic ?? 210);
+  const nu1 = Number(state.nu1 ?? state.firstPoisson ?? 0.3);
+  const sy1 = Number(state.yield1 ?? state.firstYieldStrength ?? 355);
+  const E2 = Number(state.E2 ?? state.secondElastic ?? 210);
+  const nu2 = Number(state.nu2 ?? state.secondPoisson ?? 0.3);
+  const sy2 = Number(state.yield2 ?? state.secondYieldStrength ?? 355);
+
+  const mu = Number(state.friction ?? 0);
+  const slipDir = state.slipDir === 'y' ? 'y' : 'x';
+  const Ra1 = Number(state.Ra1 ?? 0);
+  const Ra2 = Number(state.Ra2 ?? 0);
+  const cycles = Number(state.cycles ?? 0);
+  const workOfAdhesion = Number(state.workOfAdhesion ?? 0);
+
+  if (E1 <= 0 || E2 <= 0) {
+    return { valid: false, error: 'Young\'s modulus E must be positive for both bodies.' };
+  }
+  if (nu1 < 0 || nu1 >= 0.5 || nu2 < 0 || nu2 >= 0.5) {
+    return { valid: false, error: 'Poisson\'s ratio must satisfy 0 <= nu < 0.5.' };
+  }
+  if (F < 0) {
+    return { valid: false, error: 'Normal force F must be non-negative.' };
+  }
+
+  let core;
+  if (geom.kind === 'line') {
+    core = solveLineContact({
+      R1: geom.R1,
+      R2: geom.R2,
+      L: geom.L,
+      F,
+      E1,
+      nu1,
+      E2,
+      nu2,
+      D1: state.D1 ? Number(state.D1) : null,
+      D2: state.D2 ? Number(state.D2) : null,
+      mu,
+    });
+  } else {
+    core = solveEllipticalContact({
+      R1x: geom.R1x,
+      R1y: geom.R1y,
+      R2x: geom.R2x,
+      R2y: geom.R2y,
+      psiDeg: geom.psiDeg,
+      F,
+      E1,
+      nu1,
+      E2,
+      nu2,
+      mu,
+      slipDir,
+    });
+  }
+
+  if (!core.valid) return core;
+
+  // Surface roughness correction
+  const roughness = computeRoughnessCorrection(Ra1, Ra2, core.delta);
+  if (roughness.active && roughness.outOfRange) {
+    core.warnings.push(
+      `Surface roughness ratio alpha = sigma/delta = ${roughness.alpha.toFixed(2)} > 1.0 exceeds Greenwood-Tripp model range.`
+    );
+  }
+
+  const effectiveP0 = roughness.active ? core.p0 * roughness.pressureFactor : core.p0;
+  const effectiveA = core.a ? (roughness.active ? core.a * roughness.widthFactor : core.a) : 0;
+  const effectiveB = core.b ? (roughness.active ? core.b * roughness.widthFactor : core.b) : 0;
+
+  // Dynamic lifetime & minimum hardness
+  const hardness = computeMinimumHardness(effectiveP0, cycles, E1, E2);
+  if (hardness.active && hardness.nonSteelWarning) {
+    core.warnings.push('Minimum hardness correlation is intended for steel and cast iron (E >= 140 GPa).');
+  }
+
+  // Adhesion (JKR / DMT / COS)
+  const adhesion = computeAdhesion(workOfAdhesion, core.Reff, core.Estar_GPa, F, core.mode !== 'line');
+
+  // Elastic-plastic safety factor & onset load
+  const plasticity = computePlasticity(
+    core.body1.vm,
+    core.body2.vm,
+    sy1,
+    sy2,
+    F,
+    core.delta,
+    core.mode
+  );
+
+  return {
+    ...core,
+    geometry: geom,
+    inputs: { F, E1, nu1, sy1, E2, nu2, sy2, mu, slipDir, Ra1, Ra2, cycles, workOfAdhesion },
+    roughness,
+    effectiveP0,
+    effectiveA,
+    effectiveB,
+    hardness,
+    adhesion,
+    plasticity,
+  };
+}
+
+/**
+ * Generate 1D subsurface stress profile along the Z-axis (x = y = 0) for plotting.
+ * Returns array of { z, sx, sy, sz, tau, vm } in mm and MPa.
+ */
+export function computeZProfile(result, bodyIndex = 1, numPoints = 120) {
+  if (!result || !result.valid || result.p0 <= 0) return [];
+  const nu = bodyIndex === 1 ? result.inputs.nu1 : result.inputs.nu2;
+  const mu = result.inputs.mu || 0;
+  const slipDir = result.inputs.slipDir || 'x';
+  const p0 = result.p0;
+  const refLen = result.mode === 'line' ? result.b : result.b; // scale depth by minor semi-axis b
+  const maxZ = 2.5 * refLen;
+  const out = [];
+
+  for (let i = 0; i <= numPoints; i++) {
+    const z = (maxZ * i) / numPoints;
+    let st;
+    if (result.mode === 'line') {
+      st = lineStressNormalized(0, z / result.b, nu, mu);
+    } else if (Math.abs(mu) < 1e-12) {
+      st = ellipticalZAxisStressNormalized(z / result.a, result.k, nu);
+    } else {
+      st = ellipticalStressNormalized(0, 0, z / result.a, result.k, nu, mu, slipDir);
+    }
+    const inv = stressInvariants(st.sx, st.sy, st.sz, st.txy, st.tyz, st.txz);
+    out.push({
+      z,
+      sx: st.sx * p0,
+      sy: st.sy * p0,
+      sz: st.sz * p0,
+      tau: inv.tresca * p0,
+      vm: inv.vonMises * p0,
+      txz: st.txz * p0,
+    });
+  }
+  return out;
+}
+
+/**
+ * Generate 2D subsurface stress contour grid in the x-z plane (y = 0) for heatmap plotting.
+ * field: 'vonMises' | 'tresca' | 'txz' | 'sx' | 'sz'
+ */
+export function computeXZContour(result, { bodyIndex = 1, field = 'vonMises', nx = 72, nz = 48 } = {}) {
+  if (!result || !result.valid || result.p0 <= 0) return null;
+  const nu = bodyIndex === 1 ? result.inputs.nu1 : result.inputs.nu2;
+  const mu = result.inputs.mu || 0;
+  const slipDir = result.inputs.slipDir || 'x';
+  const p0 = result.p0;
+
+  // Half-width along horizontal plot axis
+  const xSpan = result.mode === 'line' ? 1.5 * result.b : 1.5 * (slipDir === 'y' ? result.b : result.a);
+  const zMax = result.mode === 'line' ? 1.6 * result.b : 1.6 * result.b;
+
+  const values = new Float64Array(nx * nz);
+  let minVal = Infinity;
+  let maxVal = -Infinity;
+  let peakX = 0;
+  let peakZ = 0;
+  let peakAbs = -1;
+
+  for (let iz = 0; iz < nz; iz++) {
+    const z = (zMax * iz) / (nz - 1);
+    for (let ix = 0; ix < nx; ix++) {
+      const x = -xSpan + (2.0 * xSpan * ix) / (nx - 1);
+      let st;
+      if (result.mode === 'line') {
+        st = lineStressNormalized(x / result.b, z / result.b, nu, mu);
+      } else if (slipDir === 'y') {
+        st = ellipticalStressNormalized(0, x / result.a, z / result.a, result.k, nu, mu, 'y');
+      } else {
+        st = ellipticalStressNormalized(x / result.a, 0, z / result.a, result.k, nu, mu, 'x');
+      }
+
+      let val;
+      if (field === 'txz') {
+        val = (slipDir === 'y' && result.mode !== 'line' ? st.tyz : st.txz) * p0;
+      } else if (field === 'sx') {
+        val = (slipDir === 'y' && result.mode !== 'line' ? st.sy : st.sx) * p0;
+      } else if (field === 'sz') {
+        val = st.sz * p0;
+      } else {
+        const inv = stressInvariants(st.sx, st.sy, st.sz, st.txy, st.tyz, st.txz);
+        val = (field === 'tresca' ? inv.tresca : inv.vonMises) * p0;
+      }
+
+      values[iz * nx + ix] = val;
+      if (val < minVal) minVal = val;
+      if (val > maxVal) maxVal = val;
+      if (Math.abs(val) > peakAbs) {
+        peakAbs = Math.abs(val);
+        peakX = x;
+        peakZ = z;
+      }
+    }
+  }
+
+  return {
+    nx,
+    nz,
+    xMin: -xSpan,
+    xMax: xSpan,
+    zMin: 0,
+    zMax,
+    contactHalfWidth: result.mode === 'line' ? result.b : slipDir === 'y' ? result.b : result.a,
+    values,
+    minVal,
+    maxVal,
+    peakX,
+    peakZ,
+    peakVal: values[Math.round((peakZ / zMax) * (nz - 1)) * nx + Math.round(((peakX + xSpan) / (2 * xSpan)) * (nx - 1))],
+    field,
+  };
+}
+
+/**
+ * Generate Force-Displacement F(delta) curve from 0 to 1.2 * F for plotting.
+ */
+export function computeForceDisplacement(state, numPoints = 40) {
+  const fMax = Number(state.force ?? 1000) * 1.2;
+  if (fMax <= 0) return [];
+  const pts = [];
+  for (let i = 0; i <= numPoints; i++) {
+    const f = (fMax * i) / numPoints;
+    const res = calculate({ ...state, force: f, cycles: 0, workOfAdhesion: 0 });
+    if (res.valid) {
+      pts.push({ F: f, delta: res.delta, Cz: res.Cz, p0: res.p0 });
+    }
+  }
+  return pts;
+}
