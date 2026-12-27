@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>OpenHertz - Precision Hertzian Contact Mechanics Calculator</title>
-  <meta name="description" content="Open-source precision Hertzian contact mechanics solver for circular, elliptical, and line contacts with Mindlin stiffness, Cattaneo-Mindlin partial slip, exact 3D full-slip stress contours, high-tech semiconductor/optical material library, and offline KaTeX equations.">
+  <title>OpenHertz - Precision Hertzian Contact Mechanics</title>
+  <meta name="description" content="Free, Libre & Open-Source Hertzian contact mechanics calculator with 3D CAD contact visuals, offline inline KaTeX equations, 88 high-tech semiconductor/optical/UHV materials, Cattaneo-Mindlin partial slip, brittle rim fracture, 6 interactive plots, and GNU Octave + Elmer FEM CI validation.">
   <link rel="icon" type="image/jpeg" href="pics/favicon.jpg">
   <link rel="stylesheet" href="src/styles/main.css">
   <link rel="stylesheet" href="vendor/katex/katex.min.css">
@@ -30,379 +30,381 @@
           <button id="btnLangNL" type="button">NL</button>
         </div>
         <button id="btnTheme" type="button" class="btn">Dark</button>
+        <button id="btnShareLink" type="button" class="btn" title="Copy shareable URL with current inputs">Link</button>
+        <button id="btnPrintReport" type="button" class="btn" title="Print / Save PDF engineering calculation sheet">Print</button>
         <a class="btn" href="https://github.com/Foadsf/OpenHertz" target="_blank" rel="noopener">GitHub</a>
       </div>
     </div>
   </header>
 
-  <!-- Quick Precision Engineering Presets -->
-  <div class="preset-bar" id="presetBar">
-    <span class="preset-label">Presets</span>
-  </div>
+  <main class="notebook" id="inputsForm">
+    <!-- Subtle Quick-Start Presets -->
+    <div class="preset-bar" id="presetBar">
+      <span class="preset-label">Presets</span>
+    </div>
 
-  <main class="workspace">
-    <!-- LEFT COLUMN: FOCUSED, ZERO-CLUTTER INPUTS -->
-    <aside class="panel stack" id="inputsForm">
-      <!-- 1. Geometry & Load -->
-      <div>
-        <div class="section-header">
-          <h2 class="section-title" id="secGeometry">1. Geometry &amp; Load</h2>
-        </div>
-        <div id="diagramBox" class="diagram-box"></div>
-        <div class="field" style="margin-bottom: 10px;">
-          <label for="contactType" id="lblContactType" data-tip="Select contact geometry. Supports circular, internal cups/grooves, 2D line, crossed cylinders, and general 3D elliptical contacts.">Contact Type</label>
-          <select id="contactType">
-            <option value="sphere-plane" selected>Sphere on Flat Plane (Circular)</option>
-            <option value="sphere-sphere">Sphere on Sphere (Circular)</option>
-            <option value="sphere-cup">Sphere in Concave Cup (Internal)</option>
-            <option value="sphere-cylinder">Sphere on Cylinder (Elliptical)</option>
-            <option value="sphere-pipe">Sphere in Concave Pipe (Elliptical)</option>
-            <option value="torus-plane">Torus / O-Ring on Plane (Elliptical)</option>
-            <option value="cylinder-plane">Cylinder on Flat Plane (2D Line)</option>
-            <option value="cylinder-parallel">Parallel Cylinders (2D Line)</option>
-            <option value="cylinder-groove">Cylinder in Concave Groove (Internal)</option>
-            <option value="cylinder-perp">Perpendicular Cylinders (90° Elliptical)</option>
-            <option value="cylinder-angled">Crossed Cylinders at Angle ψ (Elliptical)</option>
-            <option value="elliptical">General 3D Elliptical (R₁ₓ, R₁ᵧ, R₂ₓ, R₂ᵧ, ψ)</option>
-          </select>
-        </div>
-
-        <div class="form-grid" id="primaryInputsGrid">
-          <div class="field" id="fieldR1">
-            <label for="R1" data-tip="Radius of curvature of Body 1."><span>Radius R₁</span><span class="unit-tag" data-unit-kind="length">mm</span></label>
-            <input id="R1" type="number" step="any" value="10">
-          </div>
-          <div class="field">
-            <label for="force" data-tip="Enter Normal Load F to solve approach δ, or click F ↔ δ to enter target approach δ and solve F.">
-              <span id="lblNormalLoad">Normal Load F</span>
-              <span style="display:inline-flex; align-items:center; gap:5px;">
-                <button id="btnToggleLoadMode" type="button" class="mini-swap" title="Toggle bidirectional Force (F -> δ) vs Target Approach (δ -> F)">F ↔ δ</button>
-                <span class="unit-tag" id="loadUnitTag" data-unit-kind="force">N</span>
-              </span>
-            </label>
-            <input id="force" type="number" step="any" min="0" value="100">
-          </div>
-          <div class="field hidden" id="fieldR2">
-            <label for="R2" data-tip="Radius of curvature of Body 2 (automatically concave for cup/groove modes)."><span id="labelR2">Radius R₂</span><span class="unit-tag" data-unit-kind="length">mm</span></label>
-            <input id="R2" type="number" step="any" value="20">
-          </div>
-          <div class="field hidden" id="fieldL">
-            <label for="L" data-tip="Effective axial length for 2D line contacts."><span>Length L</span><span class="unit-tag" data-unit-kind="length">mm</span></label>
-            <input id="L" type="number" step="any" value="30">
-          </div>
-          <div class="field hidden" id="fieldPsi">
-            <label for="psi" data-tip="Skew angle between principal curvature planes (0° = aligned, 90° = crossed)."><span>Skew Angle ψ</span><span class="unit-tag">deg</span></label>
-            <input id="psi" type="number" step="any" value="45">
-          </div>
-        </div>
-
-        <!-- Optional line-contact reference depths -->
-        <div id="lineDepthFields" class="form-grid hidden" style="margin-top: 10px;">
-          <div class="field">
-            <label for="D1" data-tip="Reference depth in Body 1 for Johnson finite-depth line compression (blank = R₁)."><span>Ref. Depth D₁</span><span class="unit-tag" data-unit-kind="length">mm</span></label>
-            <input id="D1" type="number" step="any" placeholder="auto (R₁)">
-          </div>
-          <div class="field">
-            <label for="D2" data-tip="Reference depth in Body 2 for Johnson finite-depth line compression (blank = R₂)."><span>Ref. Depth D₂</span><span class="unit-tag" data-unit-kind="length">mm</span></label>
-            <input id="D2" type="number" step="any" placeholder="auto (R₂)">
-          </div>
-        </div>
-
-        <!-- General elliptical curvatures -->
-        <div id="ellipticalGeomFields" class="form-grid hidden" style="margin-top: 10px;">
-          <div class="field">
-            <label for="R1x"><span>R₁ₓ</span><span class="unit-tag" data-unit-kind="length">mm</span></label>
-            <div class="input-row">
-              <input id="R1x" type="number" step="any" value="10">
-              <label class="inf-toggle"><input id="R1xInf" type="checkbox">∞</label>
-            </div>
-          </div>
-          <div class="field">
-            <label for="R1y"><span>R₁ᵧ</span><span class="unit-tag" data-unit-kind="length">mm</span></label>
-            <div class="input-row">
-              <input id="R1y" type="number" step="any" value="25">
-              <label class="inf-toggle"><input id="R1yInf" type="checkbox">∞</label>
-            </div>
-          </div>
-          <div class="field">
-            <label for="R2x"><span>R₂ₓ</span><span class="unit-tag" data-unit-kind="length">mm</span></label>
-            <div class="input-row">
-              <input id="R2x" type="number" step="any" value="50" disabled>
-              <label class="inf-toggle"><input id="R2xInf" type="checkbox" checked>∞</label>
-            </div>
-          </div>
-          <div class="field">
-            <label for="R2y"><span>R₂ᵧ</span><span class="unit-tag" data-unit-kind="length">mm</span></label>
-            <div class="input-row">
-              <input id="R2y" type="number" step="any" value="50" disabled>
-              <label class="inf-toggle"><input id="R2yInf" type="checkbox" checked>∞</label>
-            </div>
-          </div>
-        </div>
+    <!-- 1. GEOMETRY (Inputs Left · Large 3D CAD Illustration Right) -->
+    <section class="sheet-card">
+      <div class="card-head">
+        <h2 class="card-title"><span class="step-num">1</span><span id="secGeometry">Geometry</span></h2>
       </div>
+      <div class="geom-split">
+        <div>
+          <div class="field" style="margin-bottom: 12px;">
+            <label for="contactType" id="lblContactType">Contact Type</label>
+            <select id="contactType">
+              <option value="sphere-plane" selected>Sphere on Flat Plane (Circular)</option>
+              <option value="sphere-sphere">Sphere on Sphere (Circular)</option>
+              <option value="sphere-cup">Sphere in Concave Cup (Internal)</option>
+              <option value="sphere-cylinder">Sphere on Cylinder (Elliptical)</option>
+              <option value="sphere-pipe">Sphere in Concave Pipe (Elliptical)</option>
+              <option value="torus-plane">Torus / O-Ring on Plane (Elliptical)</option>
+              <option value="cylinder-plane">Cylinder on Flat Plane (2D Line)</option>
+              <option value="cylinder-parallel">Parallel Cylinders (2D Line)</option>
+              <option value="cylinder-groove">Cylinder in Concave Groove (Internal)</option>
+              <option value="cylinder-perp">Perpendicular Cylinders (90° Elliptical)</option>
+              <option value="cylinder-angled">Crossed Cylinders at Angle ψ (Elliptical)</option>
+              <option value="elliptical">General 3D Elliptical (R₁ₓ, R₁ᵧ, R₂ₓ, R₂ᵧ, ψ)</option>
+            </select>
+          </div>
 
-      <div class="divider"></div>
+          <div class="form-grid" id="primaryInputsGrid">
+            <div class="field" id="fieldR1">
+              <label for="R1"><span>Radius R<sub>1</sub></span><span class="unit-tag" data-unit-kind="length">mm</span></label>
+              <input id="R1" type="number" step="any" value="10">
+            </div>
+            <div class="field hidden" id="fieldR2">
+              <label for="R2"><span id="labelR2">Radius R<sub>2</sub></span><span class="unit-tag" data-unit-kind="length">mm</span></label>
+              <input id="R2" type="number" step="any" value="20">
+            </div>
+            <div class="field hidden" id="fieldL">
+              <label for="L"><span>Length L</span><span class="unit-tag" data-unit-kind="length">mm</span></label>
+              <input id="L" type="number" step="any" value="30">
+            </div>
+            <div class="field hidden" id="fieldPsi">
+              <label for="psi"><span>Skew Angle ψ</span><span class="unit-tag">deg</span></label>
+              <input id="psi" type="number" step="any" value="45">
+            </div>
+          </div>
 
-      <!-- 2. Materials (Body 2 collapses when sameMaterial is checked!) -->
-      <div>
-        <div class="section-header">
-          <h2 class="section-title" id="secMaterials">2. Materials</h2>
-          <button type="button" id="btnOpenMatTab" class="btn btn-sm">Browse Library</button>
+          <!-- Optional Line-Contact Finite Reference Depths -->
+          <div id="lineDepthFields" class="form-grid hidden" style="margin-top: 10px;">
+            <div class="field">
+              <label for="D1"><span>Ref. Depth D<sub>1</sub></span><span class="unit-tag" data-unit-kind="length">mm</span></label>
+              <input id="D1" type="number" step="any" placeholder="auto (R₁)">
+            </div>
+            <div class="field">
+              <label for="D2"><span>Ref. Depth D<sub>2</sub></span><span class="unit-tag" data-unit-kind="length">mm</span></label>
+              <input id="D2" type="number" step="any" placeholder="auto (R₂)">
+            </div>
+          </div>
+
+          <!-- General 3D Elliptical Curvatures -->
+          <div id="ellipticalGeomFields" class="form-grid hidden" style="margin-top: 10px;">
+            <div class="field">
+              <label for="R1x"><span>R<sub>1x</sub></span><span class="unit-tag" data-unit-kind="length">mm</span></label>
+              <div class="input-row">
+                <input id="R1x" type="number" step="any" value="10">
+                <label class="inf-toggle"><input id="R1xInf" type="checkbox">∞</label>
+              </div>
+            </div>
+            <div class="field">
+              <label for="R1y"><span>R<sub>1y</sub></span><span class="unit-tag" data-unit-kind="length">mm</span></label>
+              <div class="input-row">
+                <input id="R1y" type="number" step="any" value="25">
+                <label class="inf-toggle"><input id="R1yInf" type="checkbox">∞</label>
+              </div>
+            </div>
+            <div class="field">
+              <label for="R2x"><span>R<sub>2x</sub></span><span class="unit-tag" data-unit-kind="length">mm</span></label>
+              <div class="input-row">
+                <input id="R2x" type="number" step="any" value="50" disabled>
+                <label class="inf-toggle"><input id="R2xInf" type="checkbox" checked>∞</label>
+              </div>
+            </div>
+            <div class="field">
+              <label for="R2y"><span>R<sub>2y</sub></span><span class="unit-tag" data-unit-kind="length">mm</span></label>
+              <div class="input-row">
+                <input id="R2y" type="number" step="any" value="50" disabled>
+                <label class="inf-toggle"><input id="R2yInf" type="checkbox" checked>∞</label>
+              </div>
+            </div>
+          </div>
         </div>
 
+        <div id="diagramBox"></div>
+      </div>
+    </section>
+
+    <!-- 2. LOAD & COLLAPSIBLE ADVANCED PHYSICS -->
+    <section class="sheet-card">
+      <div class="card-head">
+        <h2 class="card-title"><span class="step-num">2</span><span id="secLoad">Load</span></h2>
+      </div>
+      <div class="load-primary">
         <div class="field">
-          <label for="mat1Select" id="lblBody1Mat">Body 1 Material</label>
-          <select id="mat1Select"></select>
+          <label for="force">
+            <span id="lblNormalLoad">Normal Load F</span>
+            <span style="display:inline-flex; align-items:center; gap:6px;">
+              <button id="btnToggleLoadMode" type="button" class="mini-swap" title="Switch between Normal Load (F -> δ) and Target Approach (δ -> F)">F ↔ δ</button>
+              <span class="unit-tag" id="loadUnitTag" data-unit-kind="force">N</span>
+            </span>
+          </label>
+          <input id="force" type="number" step="any" min="0" value="100">
         </div>
-        <div id="mat1Meta" class="mat-meta"></div>
-
-        <div class="form-grid cols-3" style="margin-bottom: 8px;">
-          <div class="field">
-            <label for="E1" data-tip="Young's elastic modulus of Body 1."><span>E₁</span><span class="unit-tag" data-unit-kind="modulus">GPa</span></label>
-            <input id="E1" type="number" step="any" value="210">
-          </div>
-          <div class="field">
-            <label for="nu1" data-tip="Poisson's ratio of Body 1 (0 <= ν < 0.5)."><span>ν₁</span></label>
-            <input id="nu1" type="number" step="0.01" min="0" max="0.499" value="0.30">
-          </div>
-          <div class="field">
-            <label for="yield1" data-tip="Yield strength (ductile) or tensile/flexural strength (brittle) of Body 1."><span>σ<sub>y1</sub></span><span class="unit-tag" data-unit-kind="stress">MPa</span></label>
-            <input id="yield1" type="number" step="any" value="2030">
-          </div>
-        </div>
-
-        <label class="checkbox-row">
-          <input id="sameMaterial" type="checkbox" checked>
-          <span id="lblSameMat">Same material for Body 2</span>
-        </label>
-
-        <div id="body2MatBlock" class="hidden" style="margin-top: 8px;">
-          <div class="field">
-            <label for="mat2Select" id="lblBody2Mat">Body 2 Material</label>
-            <select id="mat2Select"></select>
-          </div>
-          <div id="mat2Meta" class="mat-meta"></div>
-          <div class="form-grid cols-3">
-            <div class="field">
-              <label for="E2"><span>E₂</span><span class="unit-tag" data-unit-kind="modulus">GPa</span></label>
-              <input id="E2" type="number" step="any" value="210">
-            </div>
-            <div class="field">
-              <label for="nu2"><span>ν₂</span></label>
-              <input id="nu2" type="number" step="0.01" min="0" max="0.499" value="0.30">
-            </div>
-            <div class="field">
-              <label for="yield2"><span>σ<sub>y2</sub></span><span class="unit-tag" data-unit-kind="stress">MPa</span></label>
-              <input id="yield2" type="number" step="any" value="2030">
-            </div>
-          </div>
+        <div class="load-hint" id="loadHintText">
+          Click <strong>F ↔ δ</strong> to switch between entering Normal Load F and Target Approach δ.
         </div>
       </div>
 
-      <!-- 3. Progressive Disclosure: Advanced Physics -->
       <details class="adv-panel" id="advPhysicsPanel">
         <summary>
-          <span id="secAdvanced">+ Advanced Physics (Slip · Roughness · Lifetime · Adhesion)</span>
+          <span id="secAdvanced">+ Advanced Physics (Friction · Partial Slip · Lubrication · Roughness · Lifetime · Adhesion)</span>
           <span id="advBadge" class="badge badge-ok hidden">0 active</span>
         </summary>
-
-        <div class="adv-subhead">Tangential Friction, Lubrication &amp; Cattaneo-Mindlin Slip</div>
-        <div class="form-grid">
-          <div class="field span-2">
-            <label for="lubricationRegime" data-tip="Optional lubrication regime preset that sets typical friction μ (override μ manually at any time)."><span>Lubrication Regime</span></label>
+        <div class="adv-grid">
+          <div class="field">
+            <label for="lubricationRegime"><span>Lubrication Regime</span></label>
             <select id="lubricationRegime">
-              <option value="custom" selected>Manual Friction μ (Dry / Custom)</option>
-              <option value="boundary">Boundary Lubrication (μ = 0.12)</option>
-              <option value="mixed">Mixed Lubrication (μ = 0.06)</option>
+              <option value="custom" selected>Manual / Dry</option>
+              <option value="boundary">Boundary (μ = 0.12)</option>
+              <option value="mixed">Mixed (μ = 0.06)</option>
               <option value="full-film">Full-Film EHL (μ = 0.02)</option>
             </select>
           </div>
           <div class="field">
-            <label for="friction" data-tip="Sliding friction coefficient μ for full-slip stresses and Cattaneo-Mindlin limit Q_max = μ·F."><span>Friction μ</span></label>
+            <label for="friction"><span>Friction μ</span></label>
             <input id="friction" type="number" step="0.05" min="0" max="1" value="0">
           </div>
           <div class="field">
-            <label for="tangentialForce" data-tip="Applied tangential force Q (0 < Q < μ·F computes Cattaneo-Mindlin stick zone c, slip annulus, and fretting dissipation)."><span>Tangential Q</span><span class="unit-tag" data-unit-kind="force">N</span></label>
+            <label for="tangentialForce"><span>Tangential Load Q</span><span class="unit-tag" data-unit-kind="force">N</span></label>
             <input id="tangentialForce" type="number" step="any" min="0" value="0">
           </div>
-          <div class="field span-2" id="fieldSlipDir">
+          <div class="field" id="fieldSlipDir">
             <label for="slipDir"><span>Slip Direction</span></label>
             <select id="slipDir">
-              <option value="x">Along Major Axis (x)</option>
-              <option value="y">Along Minor Axis (y)</option>
+              <option value="x">Major Axis (x)</option>
+              <option value="y">Minor Axis (y)</option>
             </select>
           </div>
-        </div>
-
-        <div class="adv-subhead">Surface Roughness (Greenwood-Tripp)</div>
-        <div class="form-grid">
           <div class="field">
-            <label for="Ra1" data-tip="Arithmetic average roughness Ra of Body 1 (σ ≈ 1.25·Ra)."><span>Ra₁</span><span class="unit-tag" data-unit-kind="roughness">µm</span></label>
+            <label for="Ra1"><span>Roughness Ra<sub>1</sub></span><span class="unit-tag" data-unit-kind="roughness">µm</span></label>
             <input id="Ra1" type="number" step="0.05" min="0" value="0">
           </div>
           <div class="field">
-            <label for="Ra2" data-tip="Arithmetic average roughness Ra of Body 2."><span>Ra₂</span><span class="unit-tag" data-unit-kind="roughness">µm</span></label>
+            <label for="Ra2"><span>Roughness Ra<sub>2</sub></span><span class="unit-tag" data-unit-kind="roughness">µm</span></label>
             <input id="Ra2" type="number" step="0.05" min="0" value="0">
           </div>
-        </div>
-
-        <div class="adv-subhead">Rolling Lifetime &amp; Surface Adhesion</div>
-        <div class="form-grid">
           <div class="field">
-            <label for="cycles" data-tip="Target revolutions/cycles for minimum required steel hardness (HB, HV, HRC)."><span>Life Cycles N</span></label>
+            <label for="cycles"><span>Rolling Cycles N</span></label>
             <input id="cycles" type="number" step="100000" min="0" value="0">
           </div>
           <div class="field">
-            <label for="workOfAdhesion" data-tip="Dupré work of adhesion Δγ for JKR / DMT / Tabor parameter μ_T."><span>Adhesion Δγ</span><span class="unit-tag">J/m²</span></label>
+            <label for="workOfAdhesion"><span>Adhesion Δγ</span><span class="unit-tag">J/m²</span></label>
             <input id="workOfAdhesion" type="number" step="0.01" min="0" value="0">
           </div>
         </div>
       </details>
-    </aside>
+    </section>
 
-    <!-- RIGHT COLUMN: RESULTS, PLOTS, EQUATIONS, MATERIALS & VALIDATION -->
-    <section class="panel">
-      <div class="tabs" role="tablist">
-        <button type="button" class="tab-btn active" data-tab="results" id="tabBtnResults">Results</button>
-        <button type="button" class="tab-btn" data-tab="plots" id="tabBtnPlots">Plots</button>
-        <button type="button" class="tab-btn" data-tab="equations" id="tabBtnEquations">Equations</button>
-        <button type="button" class="tab-btn" data-tab="materials" id="tabBtnMaterials">Materials</button>
-        <button type="button" class="tab-btn" data-tab="help" id="tabBtnHelp">Validation &amp; Help</button>
-        <div class="tab-actions">
+    <!-- 3. MATERIALS (Foad's Signature Body 1 vs Body 2 Table) -->
+    <section class="sheet-card">
+      <div class="card-head">
+        <h2 class="card-title"><span class="step-num">3</span><span id="secMaterials">Materials</span></h2>
+        <div class="card-actions">
+          <button type="button" id="btnOpenMatDrawer" class="btn btn-sm">Browse 88 High-Tech Grades</button>
+        </div>
+      </div>
+
+      <table class="mat-table">
+        <thead>
+          <tr>
+            <th class="col-prop">Property</th>
+            <th class="col-body">
+              <span class="body-head-title"><span class="dot-b1"></span><span id="lblBody1Mat">Body 1</span></span>
+            </th>
+            <th class="col-body">
+              <div class="body-head">
+                <span class="body-head-title"><span class="dot-b2" style="margin-left:0;"></span><span id="lblBody2Mat">Body 2</span></span>
+                <label class="same-inline"><input id="sameMaterial" type="checkbox" checked><span id="lblSameMat">Same as Body 1</span></label>
+              </div>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Material Preset</strong></td>
+            <td>
+              <select id="mat1Select" aria-label="Body 1 Material"></select>
+              <div id="mat1Meta" class="mat-meta"></div>
+            </td>
+            <td>
+              <select id="mat2Select" aria-label="Body 2 Material"></select>
+              <div id="mat2Meta" class="mat-meta"></div>
+            </td>
+          </tr>
+          <tr>
+            <td>Elastic Modulus <strong>E</strong> <span class="unit-tag" data-unit-kind="modulus">GPa</span></td>
+            <td><input id="E1" type="number" step="any" value="210"></td>
+            <td><input id="E2" type="number" step="any" value="210"></td>
+          </tr>
+          <tr>
+            <td>Poisson's Ratio <strong>ν</strong></td>
+            <td><input id="nu1" type="number" step="0.01" min="0" max="0.499" value="0.30"></td>
+            <td><input id="nu2" type="number" step="0.01" min="0" max="0.499" value="0.30"></td>
+          </tr>
+          <tr>
+            <td>Yield / Tensile <strong>σ<sub>Y</sub></strong> <span class="unit-tag" data-unit-kind="stress">MPa</span></td>
+            <td><input id="yield1" type="number" step="any" value="2030"></td>
+            <td><input id="yield2" type="number" step="any" value="2030"></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- 4. RESULTS (KPI Summary + Inline KaTeX Equations + Body 1 vs Body 2 Stress Table) -->
+    <section class="sheet-card">
+      <div class="card-head">
+        <h2 class="card-title"><span class="step-num">4</span><span id="secResults">Results &amp; Exact Equations</span></h2>
+        <div class="card-actions">
           <span id="perfPill" class="perf-note">0.00 ms</span>
-          <button id="btnPinSnapshot" type="button" class="btn btn-sm" title="Pin current case as baseline A to compare live deltas">Pin A</button>
-          <button id="btnShareLink" type="button" class="btn btn-sm" title="Copy shareable URL with current inputs">Link</button>
-          <button id="btnPrintReport" type="button" class="btn btn-sm" title="Print / Save PDF engineering calculation sheet">Print</button>
+          <button id="btnPinSnapshot" type="button" class="btn btn-sm" title="Pin baseline A to display live % deltas">Pin A</button>
           <button id="btnExportCSV" type="button" class="btn btn-sm">CSV</button>
           <button id="btnExportJSON" type="button" class="btn btn-sm">JSON</button>
         </div>
       </div>
 
       <div id="alertsContainer"></div>
-
-      <!-- TAB 1: RESULTS -->
-      <div id="tab-results" class="tab-pane active">
-        <div id="kpiStrip" class="kpi-strip"></div>
-        <div id="resultsCards" class="results-grid"></div>
-      </div>
-
-      <!-- TAB 2: INTERACTIVE PLOTS (6 MODES) -->
-      <div id="tab-plots" class="tab-pane">
-        <div class="plot-toolbar">
-          <div class="plot-controls">
-            <select id="plotTypeSelect" aria-label="Plot Type">
-              <option value="zprofile">1D Subsurface Stress along Z-Axis</option>
-              <option value="contour">2D Subsurface Stress Contour (X-Z / Y-Z)</option>
-              <option value="surfstress">1D Surface Stress at z = 0 (X / Y Axis)</option>
-              <option value="surfdisp">1D Surface Displacement dZ (X / Y Axis)</option>
-              <option value="fd">Force vs Displacement F(δ)</option>
-              <option value="sweep">Parametric Design Sweep (R₁ / F)</option>
-            </select>
-            <select id="plotBodySelect" aria-label="Target Body">
-              <option value="1">Body 1</option>
-              <option value="2">Body 2</option>
-            </select>
-            <select id="plotAxisSelect" class="hidden" aria-label="Surface Axis">
-              <option value="x">Along X-Axis (a)</option>
-              <option value="y">Along Y-Axis (b)</option>
-            </select>
-            <select id="contourPlaneSelect" class="hidden" aria-label="Contour Plane">
-              <option value="xz">X-Z Plane (a)</option>
-              <option value="yz">Y-Z Plane (b)</option>
-            </select>
-            <select id="contourFieldSelect" class="hidden" aria-label="Contour Field">
-              <option value="vonMises">von Mises Stress</option>
-              <option value="tresca">Tresca Max Shear</option>
-              <option value="txz">Orthogonal Shear</option>
-              <option value="sx">Lateral Stress</option>
-              <option value="sz">Normal Stress</option>
-            </select>
-            <select id="contourResSelect" class="hidden" aria-label="Contour Resolution">
-              <option value="low">Low (48×32)</option>
-              <option value="std" selected>Std (72×48)</option>
-              <option value="high">High (120×80)</option>
-            </select>
-            <select id="sweepParamSelect" class="hidden" aria-label="Sweep Parameter">
-              <option value="R1">Sweep Radius R₁</option>
-              <option value="force">Sweep Load F</option>
-            </select>
-          </div>
-          <div style="display:flex; gap:6px;">
-            <button id="btnExportPlotCSV" type="button" class="btn btn-sm">CSV</button>
-            <button id="btnExportPlot" type="button" class="btn btn-sm">Download PNG</button>
-          </div>
-        </div>
-        <div class="canvas-wrap">
-          <canvas id="plotCanvas"></canvas>
-        </div>
-        <div id="plotProbe" class="probe-bar">Hover across the plot to inspect exact values.</div>
-      </div>
-
-      <!-- TAB 3: OFFLINE NATIVE KATEX EQUATIONS -->
-      <div id="tab-equations" class="tab-pane">
-        <div id="equationsContainer" class="eq-list"></div>
-      </div>
-
-      <!-- TAB 4: HIGH-TECH MATERIAL LIBRARY EXPLORER & CRUD -->
-      <div id="tab-materials" class="tab-pane">
-        <div class="mat-toolbar">
-          <input id="matSearch" type="search" placeholder="Search 88 grades (1.3505, Zerodur, SiSiC, Shapal, MuMetal, AlBeMet, UHV)...">
-          <select id="matCatFilter"></select>
-          <label class="btn btn-sm">
-            Import CSV
-            <input id="inputImportMats" type="file" accept=".csv,.txt" class="hidden">
-          </label>
-          <button id="btnExportMats" type="button" class="btn btn-sm">Export CSV</button>
-          <button id="btnResetMats" type="button" class="btn btn-sm">Reset</button>
-        </div>
-
-        <div class="mat-filter-pills" id="matFilterPills">
-          <button type="button" class="preset-pill active" data-mat-flag="all">All Grades</button>
-          <button type="button" class="preset-pill" data-mat-flag="uhv">UHV Ready</button>
-          <button type="button" class="preset-pill" data-mat-flag="nonmag">Non-Magnetic</button>
-          <button type="button" class="preset-pill" data-mat-flag="lowcte">Ultra-Low CTE (&lt;2 ppm/K)</button>
-          <button type="button" class="preset-pill" data-mat-flag="brittle">Brittle Ceramics &amp; Glasses</button>
-        </div>
-
-        <div class="mat-form-bar">
-          <input id="newMatName" type="text" placeholder="Material Name">
-          <input id="newMatGrade" type="text" placeholder="Grade / DIN / Vendor">
-          <input id="newMatE" type="number" step="any" placeholder="E [GPa]">
-          <input id="newMatNu" type="number" step="0.01" placeholder="ν [-]">
-          <input id="newMatSy" type="number" step="any" placeholder="σ_y [MPa]">
-          <button id="btnAddMat" type="button" class="btn btn-primary btn-sm">+ Save Material</button>
-        </div>
-        <div id="matMgrStatus" class="unit-tag" style="margin-bottom: 8px;"></div>
-
-        <div class="table-scroll">
-          <table class="trace-table" id="materialsTable">
-            <thead>
-              <tr>
-                <th>Material &amp; Grade</th>
-                <th style="text-align:right">E [GPa]</th>
-                <th style="text-align:right">ν</th>
-                <th style="text-align:right">σ<sub>y</sub> [MPa]</th>
-                <th style="text-align:right">CTE</th>
-                <th style="text-align:right">ρ / k</th>
-                <th>UHV · Mag</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody id="materialsTableBody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- TAB 5: VALIDATION (OCTAVE / ELMER FEM) & HELP -->
-      <div id="tab-help" class="tab-pane">
-        <div id="helpContainer"></div>
-      </div>
+      <div id="kpiStrip" class="kpi-strip"></div>
+      <div id="resultsBody"></div>
     </section>
+
+    <!-- 5. INTERACTIVE ENGINEERING PLOTS -->
+    <section class="sheet-card">
+      <div class="card-head">
+        <h2 class="card-title"><span class="step-num">5</span><span id="secPlots">Interactive Plots</span></h2>
+        <div class="card-actions">
+          <button id="btnExportPlotCSV" type="button" class="btn btn-sm">Export CSV</button>
+          <button id="btnExportPlot" type="button" class="btn btn-sm">Download PNG</button>
+        </div>
+      </div>
+
+      <div class="plot-tabs" id="plotModePills">
+        <button type="button" class="preset-pill active" data-plot="zprofile">1D Z-Axis Depth</button>
+        <button type="button" class="preset-pill" data-plot="contour">2D Stress Contour</button>
+        <button type="button" class="preset-pill" data-plot="surfstress">Surface Stress (z=0)</button>
+        <button type="button" class="preset-pill" data-plot="surfdisp">Surface Deflection dZ</button>
+        <button type="button" class="preset-pill" data-plot="fd">Force vs δ</button>
+        <button type="button" class="preset-pill" data-plot="sweep">Design Sweep (R₁ / F)</button>
+      </div>
+
+      <div class="plot-toolbar">
+        <div class="plot-controls">
+          <select id="plotBodySelect" aria-label="Target Body">
+            <option value="1">Body 1 (Magenta)</option>
+            <option value="2">Body 2 (Blue)</option>
+          </select>
+          <select id="plotAxisSelect" class="hidden" aria-label="Surface Axis">
+            <option value="x">Along X-Axis (a)</option>
+            <option value="y">Along Y-Axis (b)</option>
+          </select>
+          <select id="contourPlaneSelect" class="hidden" aria-label="Contour Plane">
+            <option value="xz">X-Z Plane (a)</option>
+            <option value="yz">Y-Z Plane (b)</option>
+          </select>
+          <select id="contourFieldSelect" class="hidden" aria-label="Contour Field">
+            <option value="vonMises">von Mises Stress</option>
+            <option value="tresca">Tresca Max Shear</option>
+            <option value="txz">Orthogonal Shear</option>
+            <option value="sx">Lateral Stress</option>
+            <option value="sz">Normal Stress</option>
+          </select>
+          <select id="contourResSelect" class="hidden" aria-label="Contour Resolution">
+            <option value="low">Low (48×32)</option>
+            <option value="std" selected>Std (72×48)</option>
+            <option value="high">High (120×80)</option>
+          </select>
+          <select id="sweepParamSelect" class="hidden" aria-label="Sweep Parameter">
+            <option value="R1">Sweep Radius R₁</option>
+            <option value="force">Sweep Load F</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="canvas-wrap">
+        <canvas id="plotCanvas"></canvas>
+      </div>
+      <div id="plotProbe" class="probe-bar">Hover across the plot to inspect exact values.</div>
+    </section>
+
+    <!-- 6. COLLAPSIBLE HIGH-TECH MATERIAL LIBRARY (88 GRADES) -->
+    <details class="drawer-card" id="materialsDrawer">
+      <summary>
+        <span class="card-title"><span class="step-num">6</span><span id="secMatLib">High-Tech Material Library (88 Grades · Search, Filter, Edit &amp; CSV)</span></span>
+        <span class="drawer-chevron">Expand / Collapse</span>
+      </summary>
+
+      <div class="mat-toolbar">
+        <input id="matSearch" type="search" placeholder="Search 88 grades (1.3505, Zerodur, SiSiC, Shapal, MuMetal, AlBeMet, UHV)...">
+        <select id="matCatFilter"></select>
+        <label class="btn btn-sm">
+          Import CSV
+          <input id="inputImportMats" type="file" accept=".csv,.txt" class="hidden">
+        </label>
+        <button id="btnExportMats" type="button" class="btn btn-sm">Export CSV</button>
+        <button id="btnResetMats" type="button" class="btn btn-sm">Reset</button>
+      </div>
+
+      <div class="mat-filter-pills" id="matFilterPills">
+        <button type="button" class="preset-pill active" data-mat-flag="all">All Grades</button>
+        <button type="button" class="preset-pill" data-mat-flag="uhv">UHV Ready</button>
+        <button type="button" class="preset-pill" data-mat-flag="nonmag">Non-Magnetic</button>
+        <button type="button" class="preset-pill" data-mat-flag="lowcte">Ultra-Low CTE (&lt;2 ppm/K)</button>
+        <button type="button" class="preset-pill" data-mat-flag="brittle">Brittle Ceramics &amp; Glasses</button>
+      </div>
+
+      <div class="mat-form-bar">
+        <input id="newMatName" type="text" placeholder="Material Name">
+        <input id="newMatGrade" type="text" placeholder="Grade / DIN / Vendor">
+        <input id="newMatE" type="number" step="any" placeholder="E [GPa]">
+        <input id="newMatNu" type="number" step="0.01" placeholder="ν [-]">
+        <input id="newMatSy" type="number" step="any" placeholder="σ_Y [MPa]">
+        <button id="btnAddMat" type="button" class="btn btn-primary btn-sm">+ Save Material</button>
+      </div>
+      <div id="matMgrStatus" class="unit-tag" style="margin-bottom: 8px;"></div>
+
+      <div class="table-scroll">
+        <table class="trace-table" id="materialsTable">
+          <thead>
+            <tr>
+              <th>Material &amp; Grade</th>
+              <th style="text-align:right">E [GPa]</th>
+              <th style="text-align:right">ν</th>
+              <th style="text-align:right">σ<sub>Y</sub> [MPa]</th>
+              <th style="text-align:right">CTE</th>
+              <th style="text-align:right">ρ / k</th>
+              <th>UHV · Mag</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="materialsTableBody"></tbody>
+        </table>
+      </div>
+    </details>
+
+    <!-- 7. COLLAPSIBLE VALIDATION (OCTAVE / ELMER FEM), TRACEABILITY & REFERENCES -->
+    <details class="drawer-card" id="helpDrawer">
+      <summary>
+        <span class="card-title"><span class="step-num">7</span><span id="secValidation">Validation (GNU Octave 8.4.0 &amp; Elmer FEM 26.2), Assumptions &amp; References</span></span>
+        <span class="drawer-chevron">Expand / Collapse</span>
+      </summary>
+      <div id="helpContainer"></div>
+    </details>
   </main>
 
   <footer class="footer">
-    <span>OpenHertz: Free, Libre &amp; Open Source Software (MIT License) · 100% client-side, offline KaTeX, Octave &amp; Elmer FEM validated.</span>
-    <span>Hertz (1881) · Cattaneo (1938) · Mindlin (1949) · Smith &amp; Liu (1953) · Hamilton (1983) · Sackfield &amp; Hills (1983) · Carlson (1994) · Johnson (2003) · Green (2005) · Greenwood (2018, 2022)</span>
+    <span>OpenHertz: Free, Libre &amp; Open-Source Software (MIT License) · 100% client-side, offline KaTeX, GNU Octave &amp; Elmer FEM validated.</span>
+    <span>Hertz (1881) · Cattaneo (1938) · Mindlin (1949) · Smith &amp; Liu (1953) · Johnson (2003) · Green (2005) · Greenwood (2018, 2022)</span>
   </footer>
 
   <script type="module" src="src/ui/app.js"></script>

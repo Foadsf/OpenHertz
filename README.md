@@ -33,8 +33,9 @@ Try it live at **[foadsf.github.io/OpenHertz](https://foadsf.github.io/OpenHertz
   - **Ductile Yield & Brittle Rim Fracture**: Per-body safety factor, inverse maximum safe load $F_{\max}$, ductile subsurface von Mises yield, and Rankine/Griffith rim tensile ring-cracking checks for brittle glasses and ceramics
 
 ### Interactive UI/UX & Engineering Tools
-- **Swiss-Precision Minimal Interface**: 6 quick-start precision presets, live KPI safety bar, **Pin A** live snapshot comparison deltas, shareable URL permalinks, 1-page **Print / PDF** engineering calculation sheet, collapsible Body 2 and Advanced Physics drawers, and inverse sizing ($R_{\min}$, $F_{\max}$ for target $\mathrm{SF}=1.5$)
-- **Offline Native Browser LaTeX Equations**: Self-hosted KaTeX (`vendor/katex/`) renders all Hertz, Mindlin, Cattaneo-Mindlin partial-slip, brittle rim fracture, roughness, and adhesion equations 100% offline with zero CDN dependency
+- **Clean Engineering Notebook Layout**: Centered single-column workflow following the natural calculation sequence (1. Geometry & 3D CAD Render -> 2. Load & Collapsible Advanced Physics -> 3. Body 1 vs Body 2 Materials Table -> 4. Results & Inline Exact Equations -> 5. Interactive Plots -> 6. Collapsible 88-Grade Material Library -> 7. Collapsible Validation & References), with 6 quick-start precision presets, **Pin A** live snapshot comparison deltas, shareable URL permalinks, and 1-page **Print / PDF** output
+- **12 Unified 3D CAD Contact Visuals (`pics/`)**: High-contrast FreeCAD-style 3D renders with magenta Body 1 (`1`) and cerulean blue Body 2 (`2`) color coding carried directly into the Materials table, Stress table, and Plots
+- **Offline Native Browser LaTeX Equations**: Self-hosted KaTeX (`vendor/katex/`) renders all Hertz, Mindlin, Cattaneo-Mindlin partial-slip, brittle rim fracture, roughness, and adhesion equations inline right beside each computed value, 100% offline with zero CDN dependency
 - **6 Interactive High-DPI Canvas Plots (with PNG & CSV Data Export)**:
   - 1D Z-axis subsurface stress depth profile ($\sigma_x, \sigma_y, \sigma_z, \tau_{\max}, \sigma_{\text{vM}}$) with hover crosshair readout
   - 2D $X$-$Z$ and $Y$-$Z$ subsurface stress contour heatmaps with selectable resolution (`Low` / `Std` / `High`), marching-squares iso-stress lines, perceptual colormap, live cursor stress probe, and peak marker
@@ -42,9 +43,9 @@ Try it live at **[foadsf.github.io/OpenHertz](https://foadsf.github.io/OpenHertz
   - 1D Surface vertical displacement profile $dZ(x)$ / $dZ(y)$ inside and outside the contact zone
   - Force-displacement $F(\delta)$ curve with elastic strain energy shading
   - Parametric Design Sweep ($p_0$ and Safety Factor vs Radius $R_1$ or Load $F$)
-- **In-App Validation, Traceability & Literature Tab**: Live GNU Octave + Elmer FEM CI benchmark table, equation-to-reference traceability matrix, and 20 peer-reviewed citations
+- **In-App Validation, Traceability & Literature Drawer**: Live GNU Octave + Elmer FEM CI benchmark table, equation-to-reference traceability matrix, and 20 peer-reviewed citations
 - **Bilingual UI (EN / NL) & SI / Imperial Units**: Instant English/Dutch switch and bidirectional SI/Imperial conversion
-- **88-Material High-Tech Precision Library**: Searchable Materials tab with UHV, Non-Magnetic, Ultra-Low CTE, and Brittle filter pills, density $\rho$, thermal conductivity $k$, magnetic state, UHV rating, datasheet references, inline Edit/Add/Delete/Reset, and CSV import/export (covering Zerodur, ULE 7972, Clearceram-Z, Fused Silica, CaF2, Sapphire, Ruby, ZnSe, Ge, CVD Diamond, Silicon `<100>`, SiSiC, SSiC, CVD SiC, Si3N4, Al2O3, AlN, Shapal Hi-M Soft, ZrO2, Cordierite, Macor, h-BN, AlSiC-9, AlBeMet AM162, Beryllium, 100Cr6/1.3505, M50, 440C/1.4125, Cronidur 30, Stavax ESR, Sverker 21, Vanadis 4E, Toolox 44, 16MnCr5, 42CrMo4, 316L/1.4404, 316LVM/1.4435, 17-4PH, Maraging 300, Invar 36, Super Invar, Kovar, MuMetal/Permalloy 80, Inconel 718, Hastelloy C-276, MP35N, Elgiloy, EN AW-6082, Alca 5/MIC-6, Ti-6Al-4V, Ti Gr.2, CuBe2, CuCr1Zr, OFHC Cu, WC-6%Co, Non-magnetic WC-Ni, TZM Mo, W, Ta, Ag, Au, Vespel SP-1, Kapton, PEEK, PEEK-CF30, Torlon, Ultem, PCTFE, Ertalyte, POM-C, UHMW-PE, PTFE)
+- **88-Material High-Tech Precision Library**: Searchable collapsible Materials drawer with UHV, Non-Magnetic, Ultra-Low CTE, and Brittle filter pills, density $\rho$, thermal conductivity $k$, magnetic state, UHV rating, datasheet references, inline Edit/Add/Delete/Reset, and CSV import/export (covering Zerodur, ULE 7972, Clearceram-Z, Fused Silica, CaF2, Sapphire, Ruby, ZnSe, Ge, CVD Diamond, Silicon `<100>`, SiSiC, SSiC, CVD SiC, Si3N4, Al2O3, AlN, Shapal Hi-M Soft, ZrO2, Cordierite, Macor, h-BN, AlSiC-9, AlBeMet AM162, Beryllium, 100Cr6/1.3505, M50, 440C/1.4125, Cronidur 30, Stavax ESR, Sverker 21, Vanadis 4E, Toolox 44, 16MnCr5, 42CrMo4, 316L/1.4404, 316LVM/1.4435, 17-4PH, Maraging 300, Invar 36, Super Invar, Kovar, MuMetal/Permalloy 80, Inconel 718, Hastelloy C-276, MP35N, Elgiloy, EN AW-6082, Alca 5/MIC-6, Ti-6Al-4V, Ti Gr.2, CuBe2, CuCr1Zr, OFHC Cu, WC-6%Co, Non-magnetic WC-Ni, TZM Mo, W, Ta, Ag, Au, Vespel SP-1, Kapton, PEEK, PEEK-CF30, Torlon, Ultem, PCTFE, Ertalyte, POM-C, UHMW-PE, PTFE)
 - **Export**: One-click JSON, CSV, Plot CSV, PNG plot, shareable URL link, and printable PDF report; responsive light/dark desktop and mobile layout
 
 ---
@@ -84,10 +85,11 @@ OpenHertz/
 │   │   ├── materials.js        # Built-in material database + CSV helpers
 │   │   └── calculator.js       # Unified calculation facade & 1D/2D field generators
 │   ├── ui/
-│   │   ├── app.js              # Interactive UI controller, state, exports
-│   │   ├── plots.js            # High-DPI Canvas 1D/2D/F-delta plotters
-│   │   ├── equations.js        # Live KaTeX LaTeX renderer
-│   │   └── diagrams.js         # Parametric inline SVG contact schematics
+│   │   ├── app.js              # Interactive UI controller, inline KaTeX, state & exports
+│   │   ├── plots.js            # High-DPI Canvas 1D/2D/F-delta/sweep plotters
+│   │   ├── diagrams.js         # 12 unified 3D CAD contact visuals loader (pics/)
+│   │   ├── help.js             # Validation benchmarks, traceability & literature references
+│   │   └── i18n.js             # Bilingual EN / NL dictionary
 │   └── styles/
 │       └── main.css            # Responsive light/dark stylesheet
 ├── calculations/               # GNU Octave & wxMaxima reference derivations (Green 2005)
